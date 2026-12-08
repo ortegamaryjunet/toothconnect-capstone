@@ -24,6 +24,10 @@ export default function AdminPatients() {
   const { user } = useAuth();
   const adminName = user?.name || 'Admin';
 
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [sortBy, setSortBy] = useState('newest');
+
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [showExportModal, setShowExportModal] = useState(false);
 
@@ -43,6 +47,20 @@ export default function AdminPatients() {
   const isMobile = screenWidth <= 768;
   const isTablet = screenWidth > 768 && screenWidth <= 1200;
   const isSmallScreen = screenWidth <= 1200;
+
+  function formatPatientDate(value) {
+    if (!value) return 'N/A';
+
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) return 'N/A';
+
+    return date.toLocaleDateString('en-PH', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+    });
+  }
 
   const styles = createAdminPatientsStyles({
     isMobile,
@@ -126,41 +144,59 @@ export default function AdminPatients() {
   const filteredPatients = useMemo(() => {
     return patients.filter((patient) => {
       const search = searchValue.toLowerCase().trim();
-
       const patientId = String(patient.id).toLowerCase();
       const lastName = String(patient.lastName).toLowerCase();
       const firstName = String(patient.firstName).toLowerCase();
       const middleName = String(patient.middleName).toLowerCase();
       const gender = String(patient.gender).toLowerCase();
+      const createdDate = String(patient.createdAt || '').slice(0, 10);
 
       const fullName = `${lastName} ${firstName} ${middleName}`;
 
-      const matchesSearch =
-        patientId.includes(search) ||
-        fullName.includes(search) ||
-        firstName.includes(search) ||
-        middleName.includes(search) ||
-        lastName.includes(search);
+      const matchesSearch = patientId.includes(search) || fullName.includes(search) || firstName.includes(search) || middleName.includes(search) || lastName.includes(search);
 
-      const matchesGender =
-        genderFilter === 'all' || gender === genderFilter;
+      const matchesGender = genderFilter === 'all' || gender === genderFilter;
 
-      return matchesSearch && matchesGender;
+      const matchesFromDate = !fromDate || (createdDate && createdDate >= fromDate);
+      const matchesToDate = !toDate || (createdDate && createdDate <= toDate);
+
+      return matchesSearch && matchesGender && matchesFromDate && matchesToDate;
     });
-  }, [patients, searchValue, genderFilter]);
+  }, [patients, searchValue, genderFilter, fromDate, toDate]);
 
-  const totalPages = Math.ceil(filteredPatients.length / rowsPerPage);
+  const sortedPatients = useMemo(() => {
+    const sorted = [...filteredPatients];
+
+    switch (sortBy) {
+      case 'oldest':
+        return sorted.sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+      case 'lastNameAsc':
+        return sorted.sort((a, b) => a.lastName.localeCompare(b.lastName));
+      case 'lastNameDesc':
+        return sorted.sort((a, b) => b.lastName.localeCompare(a.lastName));
+      case 'firstNameAsc':
+        return sorted.sort((a, b) => a.firstName.localeCompare(b.firstName));
+      case 'firstNameDesc':
+        return sorted.sort((a, b) => b.firstName.localeCompare(a.firstName));
+      case 'ageAsc':
+        return sorted.sort((a, b) => Number(a.age || 0) - Number(b.age || 0));
+      case 'ageDesc':
+        return sorted.sort((a, b) => Number(b.age || 0) - Number(a.age || 0));
+      default:
+        return sorted.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    }
+  }, [filteredPatients, sortBy]);
+
+  const totalPages = Math.ceil(sortedPatients.length / rowsPerPage);
 
   const paginatedPatients = useMemo(() => {
     const start = (currentPage - 1) * rowsPerPage;
-    const end = start + rowsPerPage;
-
-    return filteredPatients.slice(start, end);
-  }, [filteredPatients, currentPage]);
+    return sortedPatients.slice(start, start + rowsPerPage);
+  }, [sortedPatients, currentPage]);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchValue, genderFilter]);
+  }, [searchValue, genderFilter, fromDate, toDate, sortBy]);
 
   function openLogoutModal() {
     setShowLogoutModal(true);
@@ -213,7 +249,7 @@ export default function AdminPatients() {
       'Gender',
     ];
 
-    const rows = filteredPatients.map((patient) => [
+    const rows = sortedPatients.map((patient) => [
       patient.id,
       patient.lastName,
       patient.firstName,
@@ -222,9 +258,7 @@ export default function AdminPatients() {
       patient.gender,
     ]);
 
-    const csvContent = [headers, ...rows]
-      .map((row) => row.map(formatCSVValue).join(','))
-      .join('\n');
+    const csvContent = [headers, ...rows].map((row) => row.map(formatCSVValue).join(',')).join('\n');
 
     const blob = new Blob([`\uFEFF${csvContent}`], {
       type: 'text/csv;charset=utf-8;',
@@ -417,9 +451,7 @@ export default function AdminPatients() {
 
       const imageItems = attachmentItems.filter((item) => item.dataUrl);
       const textItems = attachmentItems.filter((item) => item.isTextOnly);
-      const rows = imageItems.length
-        ? imageItems
-        : [{ label: textItems.map((item) => item.label).join('\n') || 'No attachments uploaded', isTextOnly: true }];
+      const rows = imageItems.length ? imageItems : [{ label: textItems.map((item) => item.label).join('\n') || 'No attachments uploaded', isTextOnly: true }];
 
       function drawAttachmentTableHeader() {
         doc.setFillColor(212, 175, 55);
@@ -564,29 +596,17 @@ export default function AdminPatients() {
 
         <nav style={styles.menu}>
           <Link to="/admin" style={styles.menuItem}>
-            <i
-              className="fi fi-rr-chart-histogram"
-              style={styles.menuItemIcon}
-            ></i>
+            <i className="fi fi-rr-chart-histogram" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Dashboard</span>
           </Link>
 
-          <Link
-            to="/adminPatients"
-            style={{ ...styles.menuItem, ...styles.menuItemActive }}
-          >
-            <i
-              className="fi fi-rr-clipboard-user"
-              style={styles.menuItemIcon}
-            ></i>
+          <Link to="/adminPatients" style={{ ...styles.menuItem, ...styles.menuItemActive }}>
+            <i className="fi fi-rr-clipboard-user" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Patient Records</span>
           </Link>
 
           <Link to="/adminEmployees" style={styles.menuItem}>
-            <i
-              className="fi fi-rr-stethoscope"
-              style={styles.menuItemIcon}
-            ></i>
+            <i className="fi fi-rr-stethoscope" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Clinic Employee</span>
           </Link>
 
@@ -601,10 +621,7 @@ export default function AdminPatients() {
           </Link>
 
           <Link to="/adminLogs" style={styles.menuItem}>
-            <i
-              className="fi fi-rr-clipboard-list"
-              style={styles.menuItemIcon}
-            ></i>
+            <i className="fi fi-rr-clipboard-list" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Audit Logs</span>
           </Link>
 
@@ -615,10 +632,7 @@ export default function AdminPatients() {
           </Link>
 
           <Link to="/adminReports" style={styles.menuItem}>
-            <i
-              className="fi fi-rr-chart-line-up"
-              style={styles.menuItemIcon}
-            ></i>
+            <i className="fi fi-rr-chart-line-up" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Reports</span>
           </Link>
 
@@ -631,15 +645,8 @@ export default function AdminPatients() {
         <div style={styles.logoutSection}>
           <div style={styles.dropdownDivider}></div>
 
-          <button
-            type="button"
-            style={{ ...styles.menuItem, ...styles.logoutItem, width: '100%' }}
-            onClick={openLogoutModal}
-          >
-            <i
-              className="fi fi-rr-sign-out-alt"
-              style={styles.menuItemIcon}
-            ></i>
+          <button type="button" style={{ ...styles.menuItem, ...styles.logoutItem, width: '100%' }} onClick={openLogoutModal}>
+            <i className="fi fi-rr-sign-out-alt" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Logout</span>
           </button>
         </div>
@@ -669,10 +676,7 @@ export default function AdminPatients() {
             </div>
 
             <div style={styles.heroIconBox}>
-              <i
-                className="fi fi-rr-clipboard-user"
-                style={styles.heroIcon}
-              ></i>
+              <i className="fi fi-rr-clipboard-user" style={styles.heroIcon}></i>
             </div>
           </section>
 
@@ -680,41 +684,50 @@ export default function AdminPatients() {
             <div style={styles.searchBox}>
               <i className="fi fi-rr-search" style={styles.searchIcon}></i>
 
-              <input
-                type="text"
-                placeholder="Search patient name or ID"
-                value={searchValue}
-                onChange={(event) => setSearchValue(event.target.value)}
-                style={styles.searchInput}
-              />
+              <input type="text" placeholder="Search patient name" value={searchValue} onChange={(event) => setSearchValue(event.target.value)} style={styles.searchInput} />
             </div>
 
             <div style={styles.rightActions}>
-              <select
-                value={genderFilter}
-                onChange={(event) => setGenderFilter(event.target.value)}
-                style={styles.genderFilter}
-              >
-                <option value="all">All Gender</option>
-                <option value="female">Female</option>
-                <option value="male">Male</option>
-              </select>
+              <div style={styles.dateFilterGroup}>
+                <label style={styles.dateFilterLabel}>From Date</label>
+                <input type="date" value={fromDate} max={toDate || undefined} onChange={(event) => setFromDate(event.target.value)} style={styles.dateInput} />
+              </div>
+              <div style={styles.dateFilterGroup}>
+                <label style={styles.dateFilterLabel}>To Date</label>
+                <input type="date" value={toDate} min={fromDate || undefined} onChange={(event) => setToDate(event.target.value)} style={styles.dateInput} />
+              </div>
+              <div style={styles.dateFilterGroup}>
+                <label style={styles.dateFilterLabel}>Gender</label>
+                <select value={genderFilter} onChange={(event) => setGenderFilter(event.target.value)} style={styles.genderFilter}>
+                  <option value="all">All Gender</option>
+                  <option value="female">Female</option>
+                  <option value="male">Male</option>
+                </select>
+              </div>
+              <div style={styles.dateFilterGroup}>
+                <label style={styles.dateFilterLabel}>Sort By</label>
+                <select value={sortBy} onChange={(event) => setSortBy(event.target.value)} style={styles.genderFilter}>
+                  <option value="newest">Newest First</option>
+                  <option value="oldest">Oldest First</option>
+                  <option value="lastNameAsc">Last Name (A-Z)</option>
+                  <option value="lastNameDesc">Last Name (Z-A)</option>
+                  <option value="firstNameAsc">First Name (A-Z)</option>
+                  <option value="firstNameDesc">First Name (Z-A)</option>
+                  <option value="ageAsc">Youngest to Oldest</option>
+                  <option value="ageDesc">Oldest to Youngest</option>
+                </select>
+              </div>
             </div>
           </section>
 
           <section style={styles.tableCard}>
             <div style={styles.tableHeader}>
-              <h3 style={styles.tableTitle}>Patient List</h3>
-
-              <button
-                type="button"
-                style={styles.exportBtn}
-                onClick={exportPatientsToCSV}
-              >
-                <i
-                  className="fi fi-rr-file-csv"
-                  style={styles.exportIcon}
-                ></i>
+              <div>
+                <h3 style={styles.tableTitle}>Patient List</h3>
+                <p style={styles.totalPatientsText}>Total Patients: {filteredPatients.length}</p>
+              </div>
+              <button type="button" style={styles.exportBtn} onClick={exportPatientsToCSV}>
+                <i className="fi fi-rr-file-csv" style={styles.exportIcon}></i>
                 CSV
               </button>
             </div>
@@ -737,16 +750,14 @@ export default function AdminPatients() {
                     <th style={styles.tableHead}>Middle Name</th>
                     <th style={styles.tableHead}>Age</th>
                     <th style={styles.tableHead}>Gender</th>
+                    <th style={styles.tableHead}>Date Created</th>
                     <th style={styles.tableHead}>Action</th>
                   </tr>
                 </thead>
-
                 <tbody>
                   {paginatedPatients.length === 0 ? (
                     <tr>
-                      <td colSpan="7" style={styles.emptyRow}>
-                        No patient records found.
-                      </td>
+                      <td colSpan={8} style={styles.emptyRow}>No patient records found.</td>
                     </tr>
                   ) : (
                     paginatedPatients.map((patient) => (
@@ -757,29 +768,11 @@ export default function AdminPatients() {
                         <td style={styles.tableCell}>{patient.middleName}</td>
                         <td style={styles.tableCell}>{patient.age}</td>
                         <td style={styles.tableCell}>{patient.gender}</td>
-
+                        <td style={styles.tableCell}>{formatPatientDate(patient.createdAt)}</td>
                         <td style={styles.tableCell}>
                           <div style={styles.actionGroup}>
-                            <Link
-                              to={`/adminPatients/${patient.userId}`}
-                              style={styles.viewBtn}
-                              title="View patient profile"
-                            >
-                              View
-                            </Link>
-
-                            <button
-                              type="button"
-                              style={styles.pdfBtn}
-                              title="Export patient as PDF"
-                              onClick={() => exportPatientToPDF(patient)}
-                            >
-                              <i
-                                className="fi fi-rr-file-pdf"
-                                style={styles.pdfBtnIcon}
-                              ></i>
-                              PDF
-                            </button>
+                            <Link to={`/adminPatients/${patient.userId}`} style={styles.viewBtn} title="View patient profile">View</Link>
+                            <button type="button" style={styles.pdfBtn} title="Export patient as PDF" onClick={() => exportPatientToPDF(patient)}><i className="fi fi-rr-file-pdf" style={styles.pdfBtnIcon}></i> PDF</button>
                           </div>
                         </td>
                       </tr>
@@ -790,31 +783,17 @@ export default function AdminPatients() {
             </div>
 
             <div style={styles.pagination}>
-              <button
-                type="button"
-                onClick={prevPage}
-                disabled={currentPage === 1}
-                style={{ ...styles.pageBtn, ...styles.prevPageBtn,
-                  ...(currentPage === 1 ? styles.pageBtnDisabled : {}),
-                }}
-              >
+              <button type="button" onClick={prevPage} disabled={currentPage === 1}
+                style={{ ...styles.pageBtn, ...styles.prevPageBtn, ...(currentPage === 1 ? styles.pageBtnDisabled : {}),}}>
                 Previous
               </button>
 
               <span style={styles.pageInfo}>
-                {filteredPatients.length === 0
-                  ? 'Page 0 of 0'
-                  : `Page ${currentPage} of ${totalPages}`}
+                {filteredPatients.length === 0 ? 'Page 0 of 0' : `Page ${currentPage} of ${totalPages}`}
               </span>
 
-              <button
-                type="button"
-                onClick={nextPage}
-                disabled={currentPage >= totalPages}
-                style={{ ...styles.pageBtn, ...styles.nextPageBtn,
-                  ...(currentPage >= totalPages ? styles.pageBtnDisabled : {}),
-                }}
-              >
+              <button type="button" onClick={nextPage} disabled={currentPage >= totalPages}
+                style={{ ...styles.pageBtn, ...styles.nextPageBtn, ...(currentPage >= totalPages ? styles.pageBtnDisabled : {}),}}>
                 Next
               </button>
             </div>
@@ -826,10 +805,7 @@ export default function AdminPatients() {
         <div style={styles.modal} onClick={handleModalOverlayClick}>
           <div style={styles.modalContent}>
             <div style={styles.modalIcon}>
-              <i
-                className="fi fi-rr-sign-out-alt"
-                style={styles.modalIconText}
-              ></i>
+              <i className="fi fi-rr-sign-out-alt" style={styles.modalIconText}></i>
             </div>
 
             <h2 style={styles.modalTitle}>Confirm Logout</h2>
@@ -837,19 +813,11 @@ export default function AdminPatients() {
             <p style={styles.modalText}>Are you sure you want to log out?</p>
 
             <div style={styles.modalActions}>
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.cancelBtn }}
-                onClick={closeLogoutModal}
-              >
+              <button type="button" style={{ ...styles.modalButton, ...styles.cancelBtn }} onClick={closeLogoutModal}>
                 Cancel
               </button>
 
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.logoutBtn }}
-                onClick={handleLogout}
-              >
+              <button type="button" style={{ ...styles.modalButton, ...styles.logoutBtn }} onClick={handleLogout}>
                 Logout
               </button>
             </div>
@@ -858,10 +826,7 @@ export default function AdminPatients() {
       )}
 
       {showExportModal && (
-        <div
-          style={styles.exportModalOverlay}
-          onClick={handleExportModalOverlayClick}
-        >
+        <div style={styles.exportModalOverlay} onClick={handleExportModalOverlayClick}>
           <div style={styles.exportModalContent}>
             <h2 style={styles.exportModalTitle}>No Patient Records</h2>
 
@@ -871,11 +836,7 @@ export default function AdminPatients() {
               No patient records available to export.
             </p>
 
-            <button
-              type="button"
-              style={styles.exportModalButton}
-              onClick={() => setShowExportModal(false)}
-            >
+            <button type="button" style={styles.exportModalButton} onClick={() => setShowExportModal(false)}>
               Okay
             </button>
           </div>
@@ -1028,19 +989,9 @@ function mapPatientRow(row, index = 0) {
     age: row.age || '',
     gender: row.gender || '',
     email: row.email || row.email_address || '',
-    contactNumber:
-      row.phone ||
-      row.phone_number ||
-      row.contact_number ||
-      row.contactNumber ||
-      '',
+    contactNumber: row.phone || row.phone_number || row.contact_number || row.contactNumber || '',
     birthday: row.birthday || row.birthdate || row.date_of_birth || '',
-    address:
-      row.address ||
-      row.home_address ||
-      row.homeAddress ||
-      row.patient_address ||
-      '',
+    address: row.address || row.home_address || row.homeAddress || row.patient_address || '',
     status: row.status || row.account_status || '',
     createdAt: row.created_at || row.createdAt || '',
   };

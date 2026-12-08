@@ -278,6 +278,34 @@
       boxSizing: 'border-box',
     },
 
+    dateFilterGroup: {
+      display: 'flex',
+      flexDirection: 'column',
+      gap: 6,
+      minWidth: 150,
+    },
+
+    dateFilterLabel: {
+      fontSize: 12,
+      fontWeight: 600,
+      color: '#475569',
+    },
+
+    dateInput: {
+      height: 42,
+      padding: '0 12px',
+      border: '1px solid #dbe3ef',
+      borderRadius: 12,
+      background: '#ffffff',
+      color: '#334155',
+      fontSize: 13,
+      fontFamily: '"Outfit", Arial, sans-serif',
+      outline: 'none',
+      cursor: 'pointer',
+      width: '100%',
+      boxSizing: 'border-box',
+    },
+
     searchBox: {
       width: isSmallScreen ? '100%' : 330,
       height: 43,
@@ -313,6 +341,14 @@
       gap: 10,
       width: isSmallScreen ? '100%' : 'auto',
       flexDirection: isMobile ? 'column' : 'row',
+    },
+
+    totalPatientsText: {
+      fontSize: 12,
+      color: '#64748b',
+      margin: '5px 0 0',
+      fontWeight: 500,
+      fontFamily: 'Arial, sans-serif',
     },
 
     genderFilter: {
