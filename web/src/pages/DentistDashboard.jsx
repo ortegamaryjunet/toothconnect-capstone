@@ -33,6 +33,7 @@ export default function DentistDashboard() {
     isSmallScreen,
   });
 
+  
 
   const [dashboardStats, setDashboardStats] = useState({
     totalPatients: 0,
@@ -53,8 +54,17 @@ export default function DentistDashboard() {
   const [upcomingAppointments, setUpcomingAppointments] = useState([]);
   const [feedbackList, setFeedbackList] = useState([]);
 
+  const recentFeedback = useMemo(() => {
+    return [...feedbackList]
+      .sort((a, b) => {
+        const dateA = new Date(a.created_at || a.date || 0).getTime();
+        const dateB = new Date(b.created_at || b.date || 0).getTime();
+        return (Number.isNaN(dateB) ? 0 : dateB) - (Number.isNaN(dateA) ? 0 : dateA);
+      })
+      .slice(0, 3);
+  }, [feedbackList]);
+
   const today = new Date();
-  const firstDashboardYear = 2026;
   const currentYear = today.getFullYear();
 
   const [visitMonth, setVisitMonth] = useState(today.getMonth());
@@ -92,6 +102,7 @@ export default function DentistDashboard() {
       })
       .catch(() => {});
   }, []);
+
 
   useEffect(() => {
     let cancelled = false;
@@ -186,10 +197,9 @@ export default function DentistDashboard() {
   ]);
 
   const dashboardYears = useMemo(() => {
-    const lastYear = Math.max(firstDashboardYear, currentYear + 4);
     return Array.from(
-      { length: lastYear - firstDashboardYear + 1 },
-      (_, i) => firstDashboardYear + i
+      { length: 2100 - currentYear + 1 },
+      (_, index) => currentYear + index
     );
   }, [currentYear]);
 
@@ -512,7 +522,7 @@ export default function DentistDashboard() {
                 {feedbackList.length === 0 ? (
                   <div style={styles.emptyBox}>No feedback found.</div>
                 ) : (
-                  feedbackList.map((feedback) => (
+                  recentFeedback.map((feedback) => (
                     <div key={feedback.id} style={styles.feedbackItem}>
                       <p style={styles.feedbackText}>{feedback.message}</p>
                       <span style={styles.feedbackMeta}>
