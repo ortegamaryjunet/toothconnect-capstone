@@ -138,9 +138,7 @@ export default function DentistRecords() {
 
     const filtered = patients.filter((patient) => {
       const name = String(patient.name || '').toLowerCase();
-      const lastVisit = patient.lastVisit
-        ? String(patient.lastVisit).slice(0, 10)
-        : '';
+      const lastVisit = patient.lastVisit ? String(patient.lastVisit).slice(0, 10) : '';
 
       const matchesSearch = name.includes(search);
       const matchesFromDate = !fromDate || lastVisit >= fromDate;
@@ -152,19 +150,26 @@ export default function DentistRecords() {
     return [...filtered].sort((a, b) => {
       const aName = String(a.name || '').toLowerCase();
       const bName = String(b.name || '').toLowerCase();
+      const aDate = a.lastVisit ? new Date(a.lastVisit).getTime() : 0;
+      const bDate = b.lastVisit ? new Date(b.lastVisit).getTime() : 0;
+      const aVisits = Number(a.totalAppointments) || 0;
+      const bVisits = Number(b.totalAppointments) || 0;
 
-      if (nameFilter === 'a-z') {
-        return aName.localeCompare(bName);
+      switch (nameFilter) {
+        case 'a-z':
+          return aName.localeCompare(bName);
+        case 'z-a':
+          return bName.localeCompare(aName);
+        case 'oldest':
+          return (aDate || Infinity) - (bDate || Infinity);
+        case 'most-visits':
+          return bVisits - aVisits;
+        case 'fewest-visits':
+          return aVisits - bVisits;
+        case 'most-recent':
+        default:
+          return bDate - aDate;
       }
-
-      if (nameFilter === 'z-a') {
-        return bName.localeCompare(aName);
-      }
-
-      const aDate = new Date(a.lastVisit || '1900-01-01').getTime();
-      const bDate = new Date(b.lastVisit || '1900-01-01').getTime();
-
-      return bDate - aDate;
     });
   }, [patients, searchValue, fromDate, toDate, nameFilter]);
 
@@ -734,55 +739,33 @@ export default function DentistRecords() {
           <section style={styles.filterCard}>
             <div style={styles.searchBox}>
               <i className="fi fi-rr-search" style={styles.searchIcon}></i>
-
-              <input
-                type="text"
-                placeholder="Search patient name"
-                value={searchValue}
-                onChange={(event) => handleSearchChange(event.target.value)}
-                style={styles.searchInput}
-              />
+              <input type="text" placeholder="Search patient name" value={searchValue} onChange={(event) => handleSearchChange(event.target.value)} style={styles.searchInput} />
             </div>
 
             <div style={styles.filterGroup}>
               <div style={styles.dateRangeGroup}>
                 <div style={styles.dateRangeField}>
                   <label style={styles.dateRangeLabel}>From</label>
-
-                  <input
-                    type="date"
-                    value={fromDate}
-                    onChange={(event) =>
-                      handleFromDateChange(event.target.value)
-                    }
-                    style={styles.filterInput}
-                  />
+                  <input type="date" value={fromDate} onChange={(event) => handleFromDateChange(event.target.value)} style={styles.filterInput} />
                 </div>
 
                 <div style={styles.dateRangeField}>
                   <label style={styles.dateRangeLabel}>To</label>
-
-                  <input
-                    type="date"
-                    value={toDate}
-                    min={fromDate || undefined}
-                    onChange={(event) =>
-                      handleToDateChange(event.target.value)
-                    }
-                    style={styles.filterInput}
-                  />
+                  <input type="date" value={toDate} min={fromDate || undefined} onChange={(event) => handleToDateChange(event.target.value)} style={styles.filterInput} />
                 </div>
               </div>
 
-              <select
-                value={nameFilter}
-                onChange={(event) => setNameFilter(event.target.value)}
-                style={styles.filterSelect}
-              >
-                <option value="most-recent">Most Recent</option>
-                <option value="a-z">Name A-Z</option>
-                <option value="z-a">Name Z-A</option>
-              </select>
+              <div style={styles.dateRangeField}>
+                <label htmlFor="sortPatients" style={styles.dateRangeLabel}>Sort By</label>
+                <select id="sortPatients" value={nameFilter} onChange={(event) => setNameFilter(event.target.value)} style={styles.filterSelect}>
+                  <option value="most-recent">Most Recent</option>
+                  <option value="oldest">Oldest Visit</option>
+                  <option value="a-z">Name A-Z</option>
+                  <option value="z-a">Name Z-A</option>
+                  <option value="most-visits">Most Visits</option>
+                  <option value="fewest-visits">Fewest Visits</option>
+                </select>
+              </div>
             </div>
           </section>
 
@@ -792,11 +775,7 @@ export default function DentistRecords() {
                 <h3 style={styles.tableTitle}>Patient List</h3>
               </div>
 
-              <button
-                type="button"
-                style={styles.exportCsvBtn}
-                onClick={exportPatientsToCSV}
-              >
+              <button type="button" style={styles.exportCsvBtn} onClick={exportPatientsToCSV}>
                 <i className="fi fi-rr-file-csv"></i>
                 Export CSV
               </button>
@@ -900,9 +879,7 @@ export default function DentistRecords() {
               </button>
 
               <span style={styles.pageInfo}>
-                {filteredPatients.length === 0
-                  ? 'Page 0 of 0'
-                  : `Page ${currentPage} of ${totalPages}`}
+                {filteredPatients.length === 0 ? 'Page 0 of 0' : `Page ${currentPage} of ${totalPages}`}
               </span>
 
               <button
@@ -955,10 +932,7 @@ export default function DentistRecords() {
       )}
 
       {showExportModal && (
-        <div
-          style={styles.exportModalOverlay}
-          onClick={handleExportModalOverlayClick}
-        >
+        <div style={styles.exportModalOverlay} onClick={handleExportModalOverlayClick}>
           <div style={styles.exportModalContent}>
             <h2 style={styles.exportModalTitle}>No Records Found</h2>
 
@@ -968,11 +942,7 @@ export default function DentistRecords() {
               No patient records available to export.
             </p>
 
-            <button
-              type="button"
-              style={styles.exportModalButton}
-              onClick={() => setShowExportModal(false)}
-            >
+            <button type="button" style={styles.exportModalButton} onClick={() => setShowExportModal(false)}>
               Okay
             </button>
           </div>
@@ -990,38 +960,18 @@ function normalizePatients(items) {
     userId: item.user_id || item.userId || item.id,
     name: item.name || item.full_name || item.fullName || 'Unknown',
     email: item.email || item.email_address || '',
-    contactNumber:
-      item.phone ||
-      item.contact_number ||
-      item.contactNumber ||
-      item.phone_number ||
-      '',
+    contactNumber: item.phone || item.contact_number || item.contactNumber || item.phone_number || '',
     lastVisit: item.last_visit || item.lastVisit || '',
-    totalAppointments:
-      item.total_appointments || item.totalAppointments || 0,
+    totalAppointments: item.total_appointments || item.totalAppointments || 0,
     gender: item.gender || '',
     age: item.age || '',
     birthday: item.birthday || item.birthdate || item.date_of_birth || '',
-    address:
-      item.address ||
-      item.home_address ||
-      item.homeAddress ||
-      item.patient_address ||
-      '',
+    address: item.address || item.home_address || item.homeAddress || item.patient_address || '',
     status: item.status || item.account_status || '',
-    latestTreatment:
-      item.latest_treatment ||
-      item.latestTreatment ||
-      item.treatment ||
-      '',
+    latestTreatment: item.latest_treatment || item.latestTreatment || item.treatment || '',
     treatmentStatus: item.treatment_status || item.treatmentStatus || '',
-    appointmentStatus:
-      item.appointment_status || item.appointmentStatus || '',
-    reasonForVisit:
-      item.reason_for_visit ||
-      item.reasonForVisit ||
-      item.reason_for_booking ||
-      '',
+    appointmentStatus: item.appointment_status || item.appointmentStatus || '',
+    reasonForVisit: item.reason_for_visit || item.reasonForVisit || item.reason_for_booking || '',
     notes: item.notes || item.remarks || '',
   }));
 }
