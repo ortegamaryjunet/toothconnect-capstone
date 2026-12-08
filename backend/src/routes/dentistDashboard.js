@@ -785,8 +785,8 @@ router.get('/admin/audit-logs', requireRole('admin'), async (req, res) => {
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
 
     const [rows] = await pool.query(
-      `SELECT al.id, al.action, al.created_at,
-              al.device_browser, al.log_status,
+      `SELECT al.id, al.action, al.created_at, al.device_browser, al.log_status,
+              al.branch_id, al.via_grant, al.details,
               u.name AS user_name, u.role AS user_role
        FROM audit_logs al
        JOIN users u ON u.id = al.user_id
@@ -796,7 +796,25 @@ router.get('/admin/audit-logs', requireRole('admin'), async (req, res) => {
       params
     );
 
-    return res.json({ logs: rows });
+    const logs = rows.map((row) => {
+      let details = row.details || {};
+
+      if (typeof details === 'string') {
+        try {
+          details = JSON.parse(details);
+        } catch {
+          details = {};
+        }
+      }
+
+      return {
+        ...row,
+        description: details.description || 'No activity details available',
+        important_details: details.importantDetails || details.important_details || 'N/A',
+      };
+    });
+
+    return res.json({ logs });
   } catch (err) {
     console.error('[admin audit-logs]', err);
     return res.status(500).json({ message: 'Server error' });
