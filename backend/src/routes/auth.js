@@ -340,11 +340,9 @@ function mapStaffProfileRow(row) {
     profilePhotoUrl: row.profile_photo_url || '',
     supportingDocuments: documents,
     accessRole: row.user_role
-      ? row.user_role === 'dentist'
-        ? 'Dentist'
-        : 'Receptionist'
-      : 'No Web Access',
+      ? row.user_role === 'dentist' ? 'Dentist' : 'Receptionist' : 'No Web Access',
     status: row.status || 'Active',
+    createdAt: row.created_at || null,
   };
 }
 
