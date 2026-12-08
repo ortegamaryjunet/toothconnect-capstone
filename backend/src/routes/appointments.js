@@ -845,6 +845,13 @@ router.get('/', async (req, res) => {
       params.push(status);
     }
 
+    const upcomingOnly = String(req.query.upcoming || '').toLowerCase() === 'true';
+
+    if (upcomingOnly) {
+      conditions.push(`a.status IN ('scheduled', 'arrived')`);
+      conditions.push(`a.start_time > DATE_SUB(UTC_TIMESTAMP(), INTERVAL 15 MINUTE)`);
+    }
+
     const whereClause = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
 
     const [rows] = await pool.query(
@@ -1177,8 +1184,10 @@ router.post('/', requireRole('receptionist', 'admin', 'patient'), async (req, re
 
     await conn.query(
       `INSERT INTO audit_logs (user_id, action, branch_id, details)
-       VALUES (?, 'appointment_created', ?, ?)`,
+      VALUES (?, 'appointment_created', ?, ?)`,
       [userId, effectiveBranchId, JSON.stringify({
+        description: `${role.charAt(0).toUpperCase() + role.slice(1)} created an appointment${isReschedule ? ' by rescheduling an existing appointment' : ''}.`,
+        importantDetails: `Appointment ID: ${result.insertId} | Patient ID: ${effectivePatientId} | Dentist ID: ${assignedDentistId} | Service ID: ${service_id} | Schedule: ${formatClinicSchedule(start)}`,
         appointment_id: result.insertId,
         patient_id: effectivePatientId,
         dentist_id: assignedDentistId,
@@ -1187,10 +1196,7 @@ router.post('/', requireRole('receptionist', 'admin', 'patient'), async (req, re
         created_by_role: role,
         assignment_mode: !dentist_id ? 'round_robin' : 'explicit',
         reschedule_of: reschedule_appointment_id || null,
-        reschedule_reason:
-          typeof reschedule_reason === 'string' && reschedule_reason.trim()
-            ? reschedule_reason.trim()
-            : null,
+        reschedule_reason: typeof reschedule_reason === 'string' && reschedule_reason.trim() ? reschedule_reason.trim() : null,
       })]
     );
 
@@ -1322,8 +1328,17 @@ router.patch('/:id/cancel', async (req, res) => {
 
     await pool.query(
       `INSERT INTO audit_logs (user_id, action, branch_id, details)
-       VALUES (?, 'appointment_cancelled', ?, ?)`,
-      [userId, appt.branch_id, JSON.stringify({ appointment_id: id, cancelled_by_role: role, reason: reason || null })]
+      VALUES (?, 'appointment_cancelled', ?, ?)`,
+      [userId, appt.branch_id, JSON.stringify({
+        description: `${role.charAt(0).toUpperCase() + role.slice(1)} cancelled an appointment.`,
+        importantDetails: `Appointment ID: ${id} | Patient ID: ${appt.patient_id} | Dentist ID: ${appt.dentist_id} | Previous Status: ${appt.status} | Reason: ${reason || 'Not provided'}`,
+        appointment_id: id,
+        patient_id: appt.patient_id,
+        dentist_id: appt.dentist_id,
+        cancelled_by_role: role,
+        previous_status: appt.status,
+        reason: reason || null,
+      })]
     );
 
     if (role === 'patient') {
@@ -1425,8 +1440,16 @@ router.patch('/:id/status', requireRole('receptionist', 'admin'), async (req, re
 
     await pool.query(
       `INSERT INTO audit_logs (user_id, action, branch_id, details)
-       VALUES (?, 'appointment_status_changed', ?, ?)`,
-      [userId, appt.branch_id, JSON.stringify({ appointment_id: id, new_status: status })]
+      VALUES (?, 'appointment_status_changed', ?, ?)`,
+      [userId, appt.branch_id, JSON.stringify({
+        description: `${role.charAt(0).toUpperCase() + role.slice(1)} changed an appointment status from ${appt.status} to ${status}.`,
+        importantDetails: `Appointment ID: ${id} | Patient ID: ${appt.patient_id} | Previous Status: ${appt.status} | New Status: ${status}`,
+        appointment_id: id,
+        patient_id: appt.patient_id,
+        dentist_id: appt.dentist_id,
+        previous_status: appt.status,
+        new_status: status,
+      })]
     );
 
     if (status === 'arrived') {
