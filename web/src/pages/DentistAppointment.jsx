@@ -41,6 +41,7 @@ export default function DentistAppointment() {
   const [noteSuccessModal, setNoteSuccessModal] = useState({ show: false, message: '' });
 
   const [showKitModal, setShowKitModal] = useState(false);
+  const [selectedUpcomingWeek, setSelectedUpcomingWeek] = useState('all');
   const [showKitCancelConfirmModal, setShowKitCancelConfirmModal] = useState(false);
   const [showKitCloseConfirmModal, setShowKitCloseConfirmModal] = useState(false);
   const [showKitEditConfirmModal, setShowKitEditConfirmModal] = useState(false);
@@ -60,16 +61,17 @@ export default function DentistAppointment() {
   const [kitEditedAt, setKitEditedAt] = useState('');
   const [kitEditMode, setKitEditMode] = useState(false);
 
-  const [screenWidth, setScreenWidth] = useState(
-    typeof window !== 'undefined' ? window.innerWidth : 1200
-  );
+  const [screenWidth, setScreenWidth] = useState(typeof window !== 'undefined' ? window.innerWidth : 1200);
 
   const today = new Date();
+
+  const [appointmentHistoryPage, setAppointmentHistoryPage] = useState(1);
+  const appointmentHistoryPerPage = 5;
 
   const [selectedMonth, setSelectedMonth] = useState(today.getMonth());
   const [selectedYear, setSelectedYear] = useState(today.getFullYear());
   const [selectedDate, setSelectedDate] = useState('');
-  const [statusFilter, setStatusFilter] = useState('All');
+  const [selectedHistoryWeek, setSelectedHistoryWeek] = useState('all');
   const [upcomingPage, setUpcomingPage] = useState(1);
   const [historyPage, setHistoryPage] = useState(1);
   const [appointments, setAppointments] = useState([]);
@@ -232,26 +234,79 @@ export default function DentistAppointment() {
   }, [appointments, selectedDate, selectedMonth, selectedYear]);
 
   const upcomingAppointments = useMemo(() => {
-    return dateFilteredAppointments.filter((appointment) => {
+    const now = Date.now();
+    const gracePeriod = 15 * 60 * 1000;
+
+    const selectedWeekDates = selectedUpcomingWeek === 'all'
+      ? null
+      : calendarDays[Number(selectedUpcomingWeek)]?.filter((day) => day.dateString).map((day) => day.dateString) || [];
+
+    return appointments.filter((appointment) => {
       const cleanStatus = normalizeAppointmentStatus(appointment.rawStatus);
-      return cleanStatus === 'scheduled' || cleanStatus === 'rescheduled' || cleanStatus === 'arrived';
+      const appointmentTime = new Date(appointment.startTime).getTime();
+
+      const matchesMonth = appointment.month === selectedMonth && appointment.year === selectedYear;
+      const matchesWeek = !selectedWeekDates || selectedWeekDates.includes(appointment.date);
+      const isActiveAppointment = cleanStatus === 'scheduled' || cleanStatus === 'rescheduled' || cleanStatus === 'arrived';
+
+      if (!matchesMonth || !matchesWeek || Number.isNaN(appointmentTime)) return false;
+      if (cleanStatus === 'arrived') return true;
+
+      return isActiveAppointment && appointmentTime > now - gracePeriod;
     });
-  }, [dateFilteredAppointments]);
+  }, [appointments, selectedMonth, selectedYear, selectedUpcomingWeek, calendarDays]);
 
   const historyAppointments = useMemo(() => {
-    return dateFilteredAppointments
-      .filter((appointment) => {
-        const cleanStatus = normalizeAppointmentStatus(appointment.rawStatus);
-        const isHistory =
-          cleanStatus === 'completed' || cleanStatus === 'cancelled' || cleanStatus === 'noshow';
-        const matchesStatus =
-          statusFilter === 'All' ||
-          cleanStatus === normalizeAppointmentStatus(statusFilter);
+    const selectedWeekDates = selectedHistoryWeek === 'all'
+      ? null
+      : calendarDays[Number(selectedHistoryWeek)]?.filter((day) => day.dateString).map((day) => day.dateString) || [];
 
-        return isHistory && matchesStatus;
+    return appointments
+      .filter((appointment) => {
+        const isCompleted = normalizeAppointmentStatus(appointment.rawStatus) === 'completed';
+        const matchesMonth = appointment.month === selectedMonth && appointment.year === selectedYear;
+        const matchesWeek = !selectedWeekDates || selectedWeekDates.includes(appointment.date);
+
+        return isCompleted && matchesMonth && matchesWeek;
       })
       .sort((a, b) => getAppointmentSortTime(b) - getAppointmentSortTime(a));
-  }, [dateFilteredAppointments, statusFilter]);
+  }, [appointments, selectedMonth, selectedYear, selectedHistoryWeek, calendarDays]);
+
+  const monthlyAppointmentHistory = useMemo(() => {
+    return appointments
+      .filter((appointment) => {
+        const status = normalizeAppointmentStatus(appointment.rawStatus);
+        const isHistory = ['completed', 'cancelled', 'noshow'].includes(status);
+
+        return appointment.month === selectedMonth &&
+          appointment.year === selectedYear &&
+          isHistory;
+      })
+      .sort((a, b) => getAppointmentSortTime(b) - getAppointmentSortTime(a));
+  }, [appointments, selectedMonth, selectedYear]);
+
+  const appointmentHistoryTotalPages = Math.ceil(
+    monthlyAppointmentHistory.length / appointmentHistoryPerPage
+  );
+
+  const paginatedAppointmentHistory = useMemo(() => {
+    const start = (appointmentHistoryPage - 1) * appointmentHistoryPerPage;
+
+    return monthlyAppointmentHistory.slice(
+      start,
+      start + appointmentHistoryPerPage
+    );
+  }, [monthlyAppointmentHistory, appointmentHistoryPage]);
+
+  useEffect(() => {
+    setAppointmentHistoryPage(1);
+  }, [selectedMonth, selectedYear]);
+
+  useEffect(() => {
+    setAppointmentHistoryPage((page) =>
+      Math.min(page, Math.max(appointmentHistoryTotalPages, 1))
+    );
+  }, [appointmentHistoryTotalPages]);
 
   const confirmedCount = dateFilteredAppointments.filter(
     (appointment) => {
@@ -888,15 +943,11 @@ export default function DentistAppointment() {
           <td style={styles.tableCell}>
             {appointment.originalSchedule && appointment.rescheduledSchedule ? (
               <div style={{ display: 'grid', gap: 6, whiteSpace: 'normal' }}>
-                <div>
-                  <strong>Original Schedule:</strong> {appointment.originalSchedule}
-                </div>
-                <div>
-                  <strong>Rescheduled:</strong> {appointment.rescheduledSchedule}
-                </div>
+                <div><strong>Original:</strong> {appointment.originalSchedule}</div>
+                <div><strong>Rescheduled:</strong> {appointment.rescheduledSchedule}</div>
               </div>
             ) : (
-              appointment.time
+              formatDateTime(appointment.startTime)
             )}
           </td>
 
@@ -1049,114 +1100,141 @@ export default function DentistAppointment() {
               ></i>
             </div>
           </section>
-
+          
           <section style={styles.appointmentLayout}>
-            <div style={styles.calendarCard}>
-              <div style={styles.calendarHeader}>
-                <div>
-                  <h3 style={styles.cardTitle}>Calendar</h3>
-                  <p style={styles.cardSubtitle}>Select month and year</p>
-                </div>
-              </div>
-
-              <div style={styles.controls}>
-                <button
-                  type="button"
-                  onClick={goToPreviousMonth}
-                  style={styles.calendarNav}
-                >
-                  Prev
-                </button>
-
-                <div style={styles.calendarSelects}>
-                  <select
-                    id="dentist-calendar-month"
-                    name="dentistCalendarMonth"
-                    value={selectedMonth}
-                    onChange={(event) => handleMonthChange(event.target.value)}
-                    style={styles.calendarSelect}
-                  >
-                    {monthNames.map((month, index) => (
-                      <option key={month} value={index}>
-                        {month}
-                      </option>
-                    ))}
-                  </select>
-
-                  <select
-                    id="dentist-calendar-year"
-                    name="dentistCalendarYear"
-                    value={selectedYear}
-                    onChange={(event) => handleYearChange(event.target.value)}
-                    style={styles.calendarSelect}
-                  >
-                    {generateYears(today.getFullYear() - 2, 8).map((year) => (
-                      <option key={year} value={year}>
-                        {year}
-                      </option>
-                    ))}
-                  </select>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 18, minWidth: 0 }}>
+              {/* CALENDAR */}
+              <div style={styles.calendarCard}>
+                <div style={styles.calendarHeader}>
+                  <div>
+                    <h3 style={styles.cardTitle}>Calendar</h3>
+                    <p style={styles.cardSubtitle}>Select month and year</p>
+                  </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={goToNextMonth}
-                  style={styles.calendarNav}
-                >
-                  Next
-                </button>
-              </div>
+                <div style={styles.controls}>
+                  <button type="button" onClick={goToPreviousMonth} style={styles.calendarNav}>Prev</button>
+                  <div style={styles.calendarSelects}>
+                    <select id="dentist-calendar-month" name="dentistCalendarMonth" value={selectedMonth} onChange={(event) => handleMonthChange(event.target.value)} style={styles.calendarSelect}>
+                      {monthNames.map((month, index) => (
+                        <option key={month} value={index}>{month}</option>
+                      ))}
+                    </select>
+                    <select id="dentist-calendar-year" name="dentistCalendarYear" value={selectedYear} onChange={(event) => handleYearChange(event.target.value)} style={styles.calendarSelect}>
+                      {generateYears(today.getFullYear() - 2, 8).map((year) => (
+                        <option key={year} value={year}>{year}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <button type="button" onClick={goToNextMonth} style={styles.calendarNav}>Next</button>
+                </div>
 
-              <div style={styles.currentMonthLabel}>
-                {monthNames[selectedMonth]} {selectedYear}
-              </div>
+                <div style={styles.currentMonthLabel}>
+                  {monthNames[selectedMonth]} {selectedYear}
+                </div>
 
-              <table style={styles.calendarTable}>
-                <thead>
-                  <tr>
-                    <th style={styles.calendarTh}>Su</th>
-                    <th style={styles.calendarTh}>Mo</th>
-                    <th style={styles.calendarTh}>Tu</th>
-                    <th style={styles.calendarTh}>We</th>
-                    <th style={styles.calendarTh}>Th</th>
-                    <th style={styles.calendarTh}>Fr</th>
-                    <th style={styles.calendarTh}>Sa</th>
-                  </tr>
-                </thead>
+                <table style={styles.calendarTable}>
+                  <thead>
+                    <tr>
+                      <th style={styles.calendarTh}>Su</th>
+                      <th style={styles.calendarTh}>Mo</th>
+                      <th style={styles.calendarTh}>Tu</th>
+                      <th style={styles.calendarTh}>We</th>
+                      <th style={styles.calendarTh}>Th</th>
+                      <th style={styles.calendarTh}>Fr</th>
+                      <th style={styles.calendarTh}>Sa</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {calendarDays.map((week, weekIndex) => (
+                      <tr key={`week-${weekIndex}`}>
+                        {week.map((day, dayIndex) => {
+                          const isSelected = day.dateString && day.dateString === selectedDate;
+                          const showTodayHighlight = day.isToday && !selectedDate;
 
-                <tbody>
-                  {calendarDays.map((week, weekIndex) => (
-                    <tr key={`week-${weekIndex}`}>
-                      {week.map((day, dayIndex) => {
-                        const isSelected =
-                          day.dateString && day.dateString === selectedDate;
-                        const showTodayHighlight = day.isToday && !selectedDate;
-
-                        return (
-                          <td
-                            key={`${weekIndex}-${dayIndex}`}
-                            onClick={() => {
+                          return (
+                            <td key={`${weekIndex}-${dayIndex}`} onClick={() => {
                               if (!day.disabled) {
                                 setSelectedDate(day.dateString);
                                 setUpcomingPage(1);
                                 setHistoryPage(1);
                               }
-                            }}
-                            style={{
+                            }} style={{
                               ...styles.calendarTd,
                               ...(day.disabled ? styles.calendarDisabled : {}),
                               ...(showTodayHighlight ? styles.calendarToday : {}),
                               ...(isSelected ? styles.calendarSelected : {}),
-                            }}
-                          >
-                            {day.dayNumber || ''}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                            }}>
+                              {day.dayNumber || ''}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* APPOINTMENT HISTORY */}
+              <section style={{ ...styles.tableCard, height: 620, minHeight: 620, maxHeight: 620, marginTop: 0, display: 'flex', flexDirection: 'column', boxSizing: 'border-box', overflow: 'hidden' }}>
+                <div style={styles.tableHeader}>
+                  <div>
+                    <h3 style={styles.cardTitle}>Appointment History</h3>
+                    <p style={styles.cardSubtitle}>
+                      {monthNames[selectedMonth]} {selectedYear} appointment records
+                    </p>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 0, flex: 1, minHeight: 0, overflow: 'hidden' }}>
+                  {paginatedAppointmentHistory.length === 0 ? (
+                    <p style={styles.emptyRow}>
+                      No appointment history for {monthNames[selectedMonth]} {selectedYear}.
+                    </p>
+                  ) : (
+                    paginatedAppointmentHistory.map((appointment) => (
+                      <div key={appointment.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '14px 0', borderBottom: '1px solid #edf0f5', flexShrink: 0 }}>
+                        <div style={{ minWidth: 0 }}>
+                          <strong style={{ display: 'block', fontSize: 13, color: '#1f2937', marginBottom: 4 }}>
+                            {appointment.patientName}
+                          </strong>
+                          <span style={{ display: 'block', fontSize: 12, color: '#64748b' }}>
+                            {appointment.reason}
+                          </span>
+                          <span style={{ display: 'block', fontSize: 11, color: '#94a3b8', marginTop: 5 }}>
+                            {formatDateTime(appointment.startTime)}
+                          </span>
+                        </div>
+                        <span style={getStatusPillStyle(appointment.rawStatus)}>
+                          {appointment.status}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                {monthlyAppointmentHistory.length > 0 && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginTop: 'auto', paddingTop: 16, flexWrap: 'wrap', flexShrink: 0 }}>
+                    <span style={{ fontSize: 11, color: '#64748b' }}>
+                      Showing {(appointmentHistoryPage - 1) * appointmentHistoryPerPage + 1}–{Math.min(appointmentHistoryPage * appointmentHistoryPerPage, monthlyAppointmentHistory.length)} of {monthlyAppointmentHistory.length} appointments
+                    </span>
+
+                    {appointmentHistoryTotalPages > 1 && (
+                      <div style={styles.pagination}>
+                        <button type="button" onClick={() => setAppointmentHistoryPage((page) => Math.max(page - 1, 1))} disabled={appointmentHistoryPage === 1} style={{ ...styles.pageBtn, ...styles.prevPageBtn, ...(appointmentHistoryPage === 1 ? styles.pageBtnDisabled : {}) }}>
+                          Previous
+                        </button>
+                        <span style={styles.pageInfo}>
+                          Page {appointmentHistoryPage} of {appointmentHistoryTotalPages}
+                        </span>
+                        <button type="button" onClick={() => setAppointmentHistoryPage((page) => Math.min(page + 1, appointmentHistoryTotalPages))} disabled={appointmentHistoryPage >= appointmentHistoryTotalPages} style={{ ...styles.pageBtn, ...styles.nextPageBtn, ...(appointmentHistoryPage >= appointmentHistoryTotalPages ? styles.pageBtnDisabled : {}) }}>
+                          Next
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </section>
             </div>
 
             <div style={styles.appointmentContent}>
@@ -1165,166 +1243,126 @@ export default function DentistAppointment() {
                   <span style={styles.statusCardLabel}>Scheduled</span>
                   <h2 style={styles.statusCardValue}>{confirmedCount}</h2>
                 </div>
-
                 <div style={{ ...styles.statusCard, ...styles.waitingCard }}>
                   <span style={styles.statusCardLabel}>Completed</span>
                   <h2 style={styles.statusCardValue}>{waitingCount}</h2>
                 </div>
-
                 <div style={{ ...styles.statusCard, ...styles.noShowCard }}>
                   <span style={styles.statusCardLabel}>No Show</span>
                   <h2 style={styles.statusCardValue}>{noShowCount}</h2>
                 </div>
               </section>
 
-              <section style={styles.tableCard}>
+              {/* UPCOMING APPOINTMENTS */}
+              <section style={{ ...styles.tableCard, height: 560, minHeight: 560, maxHeight: 560, display: 'flex', flexDirection: 'column', boxSizing: 'border-box', overflow: 'hidden' }}>
                 <div style={styles.tableHeader}>
                   <div>
                     <h3 style={styles.cardTitle}>Upcoming Appointments</h3>
                   </div>
+                  <select value={selectedUpcomingWeek} onChange={(event) => {
+                    setSelectedUpcomingWeek(event.target.value);
+                    setUpcomingPage(1);
+                  }} style={styles.dropdownStatus}>
+                    <option value="all">All Weeks</option>
+                    {calendarDays.map((week, index) => {
+                      const validDays = week.filter((day) => day.dateString);
+                      if (validDays.length === 0) return null;
+
+                      const firstDay = validDays[0].dayNumber;
+                      const lastDay = validDays[validDays.length - 1].dayNumber;
+
+                      return <option key={index} value={index}>Week {index + 1} ({firstDay}-{lastDay})</option>;
+                    })}
+                  </select>
                 </div>
 
-                <div style={styles.tableWrapper}>
+                <div style={{ ...styles.tableWrapper, flex: '1 1 auto', minHeight: 0, overflow: 'hidden' }}>
                   <table style={styles.doctorTable}>
                     <thead>
                       <tr>
                         <th style={styles.tableHead}>Patient Name</th>
                         <th style={styles.tableHead}>Reason</th>
-                        <th style={styles.tableHead}>Time</th>
+                        <th style={styles.tableHead}>Date & Time</th>
                         <th style={styles.tableHead}>Status</th>
                       </tr>
                     </thead>
-
                     <tbody>
-                      {renderAppointmentRows(
-                        paginatedUpcomingAppointments,
-                        'No upcoming appointment found.',
-                        { showActions: false }
-                      )}
+                      {renderAppointmentRows(paginatedUpcomingAppointments, 'No upcoming appointment found.', { showActions: false })}
                     </tbody>
                   </table>
                 </div>
 
-                <div style={styles.pagination}>
-                  <button
-                    type="button"
-                    onClick={prevUpcomingPage}
-                    disabled={upcomingPage === 1}
-                    style={{ ...styles.pageBtn, ...styles.prevPageBtn,
-                      ...(upcomingPage === 1 ? styles.pageBtnDisabled : {}),
-                    }}
-                  >
+                <div style={{ ...styles.pagination, marginTop: 'auto', paddingTop: 18, flexShrink: 0 }}>
+                  <button type="button" onClick={prevUpcomingPage} disabled={upcomingPage === 1} style={{ ...styles.pageBtn, ...styles.prevPageBtn, ...(upcomingPage === 1 ? styles.pageBtnDisabled : {}) }}>
                     Previous
                   </button>
-
                   <span style={styles.pageInfo}>
-                    {upcomingAppointments.length === 0
-                      ? 'Page 0 of 0'
-                      : `Page ${upcomingPage} of ${upcomingTotalPages}`}
+                    {upcomingAppointments.length === 0 ? 'Page 0 of 0' : `Page ${upcomingPage} of ${upcomingTotalPages}`}
                   </span>
-
-                  <button
-                    type="button"
-                    onClick={nextUpcomingPage}
-                    disabled={upcomingPage >= upcomingTotalPages}
-                    style={{ ...styles.pageBtn, ...styles.nextPageBtn,
-                      ...(upcomingPage >= upcomingTotalPages
-                        ? styles.pageBtnDisabled
-                        : {}),
-                    }}
-                  >
+                  <button type="button" onClick={nextUpcomingPage} disabled={upcomingPage >= upcomingTotalPages} style={{ ...styles.pageBtn, ...styles.nextPageBtn, ...(upcomingPage >= upcomingTotalPages ? styles.pageBtnDisabled : {}) }}>
                     Next
                   </button>
                 </div>
               </section>
 
-              <section style={styles.tableCard}>
+              {/* APPOINTMENT LIST */}
+              <section style={{ ...styles.tableCard, height: 560, minHeight: 560, maxHeight: 560, display: 'flex', flexDirection: 'column', boxSizing: 'border-box', overflow: 'hidden' }}>
                 <div style={styles.tableHeader}>
                   <div>
                     <h3 style={styles.cardTitle}>Appointment List</h3>
+                    <span style={{ fontSize: '14px', color: '#64748b', marginRight: 'auto' }}>Total: {historyAppointments.length} appointments</span>
                   </div>
-
                   <div style={styles.tableHeaderActions}>
-                    <button
-                      type="button"
-                      style={{
-                        ...styles.refreshButton,
-                        ...(historyKitRefreshing ? styles.refreshButtonDisabled : {}),
-                      }}
-                      onClick={() => loadVisibleHistoryKitStatuses()}
-                      disabled={historyKitRefreshing}
-                    >
+                    <button type="button" style={{ ...styles.refreshButton, ...(historyKitRefreshing ? styles.refreshButtonDisabled : {}) }} onClick={() => loadVisibleHistoryKitStatuses()} disabled={historyKitRefreshing}>
                       <i className="fi fi-rr-refresh" style={styles.refreshButtonIcon}></i>
                       {historyKitRefreshing ? 'Refreshing...' : 'Refresh'}
                     </button>
 
-                    <select
-                      value={statusFilter}
-                      onChange={(event) => {
-                        setStatusFilter(event.target.value);
-                        setHistoryPage(1);
-                      }}
-                      style={styles.dropdownStatus}
-                    >
-                      <option value="All">All Status</option>
-                      <option value="completed">Completed</option>
-                      <option value="cancelled">Cancelled</option>
-                      <option value="no_show">No Show</option>
+                    <select value={selectedHistoryWeek} onChange={(event) => {
+                      setSelectedHistoryWeek(event.target.value);
+                      setHistoryPage(1);
+                    }} style={styles.dropdownStatus}>
+                      <option value="all">All Weeks</option>
+                      {calendarDays.map((week, index) => {
+                        const validDays = week.filter((day) => day.dateString);
+                        if (validDays.length === 0) return null;
+
+                        const firstDay = validDays[0].dayNumber;
+                        const lastDay = validDays[validDays.length - 1].dayNumber;
+
+                        return <option key={index} value={index}>Week {index + 1} ({firstDay}-{lastDay})</option>;
+                      })}
                     </select>
                   </div>
                 </div>
 
-                <div style={styles.tableWrapper}>
+                <div style={{ ...styles.tableWrapper, flex: '1 1 auto', minHeight: 0, overflow: 'hidden' }}>
                   <table style={styles.doctorTable}>
                     <thead>
                       <tr>
                         <th style={styles.tableHead}>Patient Name</th>
                         <th style={styles.tableHead}>Reason</th>
-                        <th style={styles.tableHead}>Time</th>
+                        <th style={styles.tableHead}>Date & Time</th>
                         <th style={styles.tableHead}>Status</th>
                         <th style={styles.tableHead}>Service Kit Status</th>
                         <th style={styles.tableHead}>Action</th>
                         <th style={styles.tableHead}>Note</th>
                       </tr>
                     </thead>
-
                     <tbody>
-                      {renderAppointmentRows(
-                        paginatedHistoryAppointments,
-                        'No completed, cancelled, or no show appointment found.'
-                      )}
+                      {renderAppointmentRows(paginatedHistoryAppointments, 'No completed appointments found for this date range.')}
                     </tbody>
                   </table>
                 </div>
 
-                <div style={styles.pagination}>
-                  <button
-                    type="button"
-                    onClick={prevHistoryPage}
-                    disabled={historyPage === 1}
-                    style={{ ...styles.pageBtn, ...styles.prevPageBtn,
-                      ...(historyPage === 1 ? styles.pageBtnDisabled : {}),
-                    }}
-                  >
+                <div style={{ ...styles.pagination, marginTop: 10, paddingTop: 14, flexShrink: 0 }}>
+                  <button type="button" onClick={prevHistoryPage} disabled={historyPage === 1} style={{ ...styles.pageBtn, ...styles.prevPageBtn, ...(historyPage === 1 ? styles.pageBtnDisabled : {}) }}>
                     Previous
                   </button>
-
                   <span style={styles.pageInfo}>
-                    {historyAppointments.length === 0
-                      ? 'Page 0 of 0'
-                      : `Page ${historyPage} of ${historyTotalPages}`}
+                    {historyAppointments.length === 0 ? 'Page 0 of 0' : `Page ${historyPage} of ${historyTotalPages}`}
                   </span>
-
-                  <button
-                    type="button"
-                    onClick={nextHistoryPage}
-                    disabled={historyPage >= historyTotalPages}
-                    style={{ ...styles.pageBtn, ...styles.nextPageBtn,
-                      ...(historyPage >= historyTotalPages
-                        ? styles.pageBtnDisabled
-                        : {}),
-                    }}
-                  >
+                  <button type="button" onClick={nextHistoryPage} disabled={historyPage >= historyTotalPages} style={{ ...styles.pageBtn, ...styles.nextPageBtn, ...(historyPage >= historyTotalPages ? styles.pageBtnDisabled : {}) }}>
                     Next
                   </button>
                 </div>
@@ -1338,29 +1376,18 @@ export default function DentistAppointment() {
         <div style={styles.modal} onClick={handleModalOverlayClick}>
           <div style={styles.modalContent}>
             <div style={styles.modalIcon}>
-              <i
-                className="fi fi-rr-sign-out-alt"
-                style={styles.modalIconText}
-              ></i>
+              <i className="fi fi-rr-sign-out-alt" style={styles.modalIconText}></i>
             </div>
 
             <h2 style={styles.modalTitle}>Confirm Logout</h2>
             <p style={styles.modalText}>Are you sure you want to log out?</p>
 
             <div style={styles.modalActions}>
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.cancelBtn }}
-                onClick={closeLogoutModal}
-              >
+              <button type="button" style={{ ...styles.modalButton, ...styles.cancelBtn }} onClick={closeLogoutModal}>
                 Cancel
               </button>
 
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.logoutBtn }}
-                onClick={handleLogout}
-              >
+              <button type="button" style={{ ...styles.modalButton, ...styles.logoutBtn }} onClick={handleLogout}>
                 Logout
               </button>
             </div>

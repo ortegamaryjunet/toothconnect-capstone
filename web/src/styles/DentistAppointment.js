@@ -475,15 +475,19 @@ const createDentistAppointmentStyles = ({
 
     tableCard: {
       background: '#ffffff',
-      border: '1px solid #edf0f5',
-      borderRadius: isMobile ? 18 : 22,
-      boxShadow: '0 8px 22px rgba(15, 23, 42, 0.04)',
-      padding: isMobile ? 14 : isTablet ? 18 : 22,
-      minWidth: 0,
-      minHeight: 360,
+      borderRadius: 18,
+      border: '1px solid #e5e7eb',
+      padding: 22,
+      height: 320,
+      minHeight: 320,
+      maxHeight: 320,
+      display: 'flex',
+      flexDirection: 'column',
       boxSizing: 'border-box',
-      width: '100%',
       overflow: 'hidden',
+      width: '100%',
+      minWidth: 0,
+      boxShadow: '0 5px 18px rgba(15, 23, 42, 0.04)',
     },
 
     tableHeader: {
@@ -554,9 +558,9 @@ const createDentistAppointmentStyles = ({
 
     tableWrapper: {
       width: '100%',
-      maxWidth: '100%',
-      overflowX: 'auto',
-      boxSizing: 'border-box',
+      flex: 1,
+      minHeight: 0,
+      overflow: 'hidden',
     },
 
     doctorTable: {
