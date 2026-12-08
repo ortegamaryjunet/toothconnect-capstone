@@ -131,35 +131,44 @@ router.get('/admin-dashboard', async (req, res) => {
     });
 
     const [stockRows] = await pool.query(
-      `SELECT quantity, low_stock_threshold
-       FROM supplies
-       UNION ALL
-       SELECT quantity, low_stock_threshold
-       FROM medicines
-       UNION ALL
-       SELECT quantity, low_stock_threshold
-       FROM equipment`
+      `SELECT supply_name AS name, quantity, low_stock_threshold, unit, 'Supply' AS item_type FROM supplies
+      UNION ALL
+      SELECT medicine_name AS name, quantity, low_stock_threshold, unit, 'Medicine' AS item_type FROM medicines
+      UNION ALL
+      SELECT equipment_name AS name, quantity, low_stock_threshold, 'unit' AS unit, 'Equipment' AS item_type FROM equipment`
     );
 
-    const stockSummary = stockRows.reduce(
-      (summary, row) => {
-        const quantity = Number(row.quantity || 0);
-        const threshold = Number(row.low_stock_threshold || 0);
+    const stockItems = stockRows.map((row) => {
+      const quantity = Number(row.quantity || 0);
+      const threshold = Number(row.low_stock_threshold || 0);
 
-        summary.totalProduct += 1;
+      let status = 'In Stock';
 
-        if (quantity <= 0) {
-          summary.outStock += 1;
-        } else if (quantity <= threshold) {
-          summary.lowStock += 1;
-        } else {
-          summary.inStock += 1;
-        }
+      if (quantity <= 0) {
+        status = 'Out of Stock';
+      } else if (quantity <= threshold) {
+        status = 'Low Stock';
+      }
 
-        return summary;
-      },
-      { totalProduct: 0, inStock: 0, lowStock: 0, outStock: 0 }
-    );
+      return {
+        name: row.name,
+        quantity,
+        unit: row.unit || 'unit',
+        type: row.item_type,
+        status,
+      };
+    });
+
+    const stockSummary = {
+      totalProduct: stockItems.length,
+      inStock: stockItems.filter((item) => item.status === 'In Stock').length,
+      lowStock: stockItems.filter((item) => item.status === 'Low Stock').length,
+      outStock: stockItems.filter((item) => item.status === 'Out of Stock').length,
+      items: stockItems.sort((a, b) => {
+        const priority = { 'Out of Stock': 0, 'Low Stock': 1, 'In Stock': 2 };
+        return priority[a.status] - priority[b.status];
+      }),
+    };
 
     const [incomeRows] = await pool.query(
       `SELECT
