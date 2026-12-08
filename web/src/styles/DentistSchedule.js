@@ -276,43 +276,34 @@ export default function createDentistScheduleStyles({
       verticalAlign: 'middle',
     },
 
-    infoGrid: {
-      display: 'grid',
-      gridTemplateColumns: isMobile
-        ? '1fr'
-        : isTablet || isSmallScreen
-          ? 'repeat(2, minmax(0, 1fr))'
-          : 'minmax(220px, 0.7fr) minmax(280px, 0.95fr)',
-      gap: 12,
-      marginBottom: 16,
-      alignItems: 'stretch',
-      width: '100%',
-      minWidth: 0,
+    infoGrid: { 
+      display: 'grid', 
+      gridTemplateColumns: isMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))', 
+      gap: 14, marginBottom: 20, 
+      alignItems: 'stretch', 
+      width: '100%', minWidth: 0 
     },
 
-    infoCard: {
-      fontFamily: 'Arial, sans-serif',
-      backgroundColor: '#ffffff',
-      borderRadius: 16,
-      border: '1px solid #e2e8f0',
-      padding: '10px 14px',
-      boxShadow: '0 6px 18px rgba(15,23,42,0.04)',
-      minHeight: 50,
-      display: 'flex',
-      flexDirection: 'column',
-      justifyContent: 'center',
-      boxSizing: 'border-box',
-      minWidth: 0,
-      overflow: 'hidden',
+    infoCard: { 
+      background: '#ffffff', 
+      borderRadius: 16, 
+      padding: '18px 20px', 
+      boxShadow: '0 5px 18px rgba(176,141,87,0.08)', 
+      minHeight: 92, display: 'flex', 
+      flexDirection: 'column', 
+      justifyContent: 'center', 
+      boxSizing: 'border-box', 
+      minWidth: 0, 
+      overflow: 'hidden' 
     },
 
-    infoLabel: {
-      fontFamily: 'Arial, sans-serif',
-      margin: '0 0 4px',
-      fontSize: 13,
-      color: '#64748b',
-      fontWeight: 600,
-      padding: "4px 0",
+    infoLabel: { 
+      margin: '0 0 8px', 
+      fontSize: 12, 
+      color: '#81745b', 
+      fontWeight: 700, 
+      letterSpacing: '0.02em', 
+      textTransform: 'uppercase' 
     },
 
     infoValue: {
@@ -499,22 +490,21 @@ export default function createDentistScheduleStyles({
 
     requestButtonGroup: {
       display: 'flex',
-      justifyContent:
-        isMobile || isTablet || isSmallScreen ? 'flex-start' : 'flex-end',
+      justifyContent: isMobile || isTablet || isSmallScreen ? 'flex-start' : 'flex-end',
       gap: 8,
       flexWrap: 'wrap',
     },
 
     requestDetailsButton: {
-        border: "1px solid #b8860b",
-        backgroundColor: "#ffffff",
-        color: "#b8860b",
-        borderRadius: 8,
-        fontSize: 11,
-        fontWeight: 700,
-        padding: "8px 12px",
-        cursor: "pointer",
-        whiteSpace: "nowrap",
+      border: '1px solid #800f3f',
+      backgroundColor: '#ffffff',
+      color: '#800f3f',
+      borderRadius: 8,
+      fontSize: 11,
+      fontWeight: 700,
+      padding: '8px 12px',
+      cursor: 'pointer',
+      whiteSpace: 'nowrap',
     },
 
     requestCancelButton: {
@@ -559,39 +549,37 @@ export default function createDentistScheduleStyles({
       minWidth: 0,
     },
 
-    actionCard: {
-      backgroundColor: '#ffffff',
-      borderRadius: 18,
-      border: '1px solid #e2e8f0',
-      padding: isMobile ? '14px' : '16px 14px',
-      boxShadow: '0 6px 18px rgba(15,23,42,0.04)',
-      display: 'flex',
-      flexDirection: isMobile ? 'column' : 'row',
-      justifyContent: 'space-between',
-      alignItems: isMobile ? 'stretch' : 'center',
-      textAlign: 'left',
-      minHeight: 50,
-      gap: isMobile ? 12 : 14,
-      gridColumn: isMobile ? 'auto' : '1 / -1',
-      boxSizing: 'border-box',
-      minWidth: 0,
+    actionRow: { display: 'flex', 
+      flexDirection: 'column', 
+      textAlign: 'left', 
+      minWidth: 0 
+    },
+    
+    actionCard: { 
+      background: '#ffffff', 
+      borderRadius: 16, 
+      padding: isMobile ? 16 : '18px 20px', 
+      boxShadow: '0 5px 18px rgba(176,141,87,0.08)', 
+      display: 'flex', 
+      flexDirection: isMobile ? 'column' : 'row', 
+      justifyContent: 'space-between', 
+      alignItems: isMobile ? 'stretch' : 'center', 
+      textAlign: 'left', gap: 14, 
+      gridColumn: '1 / -1', 
+      boxSizing: 'border-box', minWidth: 0 
     },
 
-    actionTitle: {
-      fontFamily: 'Arial, sans-serif',
-      margin: '0 0 4px',
-      fontSize: 13,
-      color: '#64748b',
-      fontWeight: 600,
+    actionTitle: { 
+      margin: '0 0 5px', 
+      fontSize: 15, color: '#3d3425', 
+      fontWeight: 800
     },
 
-    actionText: {
-      fontFamily: 'Arial, sans-serif',
-      margin: 0,
-      fontSize: 13,
-      color: 'black',
-      fontWeight: 500,
-      lineHeight: 1.4,
+    actionText: { margin: 0, 
+      fontSize: 13, 
+      color: '#81745b', 
+      fontWeight: 500, 
+      lineHeight: 1.5 
     },
 
     warningText: {
@@ -602,28 +590,8 @@ export default function createDentistScheduleStyles({
       lineHeight: 1.4,
     },
 
-    primaryButton: {
-      height: 38,
-      border: "none",
-      borderRadius: 8,
-      backgroundColor: "#d4af37",
-      color: "#ffffff",
-      fontFamily: 'Arial, sans-serif',
-      fontSize: 12,
-      fontWeight: 800,
-      padding: "10px 22px",
-      cursor: "pointer",
-      alignSelf: isMobile ? "stretch" : "center",
-      minWidth: isMobile ? "100%" : 148,
-      whiteSpace: "nowrap",
-    },
-
-    primaryButtonDisabled: {
-      backgroundColor: '#e5e7eb',
-      color: '#94a3b8',
-      cursor: 'not-allowed',
-      boxShadow: 'none',
-    },
+    primaryButton: { minHeight: 42, border: 'none', borderRadius: 10, background: '#b08d57', color: '#ffffff', fontFamily: 'inherit', fontSize: 13, fontWeight: 750, padding: '0 22px', cursor: 'pointer', alignSelf: isMobile ? 'stretch' : 'center', minWidth: isMobile ? '100%' : 150, whiteSpace: 'nowrap', boxShadow: '0 7px 16px rgba(176,141,87,0.20)' },
+    primaryButtonDisabled: { background: '#e5e7eb', color: '#94a3b8', cursor: 'not-allowed', boxShadow: 'none' },
 
     modal: {
       display: 'flex',

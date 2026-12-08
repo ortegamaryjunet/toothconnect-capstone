@@ -119,10 +119,16 @@ export default function DentistSchedule() {
   const [selectedRequest, setSelectedRequest] = useState(null);
 
   const [requestHistory, setRequestHistory] = useState([]);
+  const [requestPage, setRequestPage] = useState(1);
   const [requestLoading, setRequestLoading] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [submitLoading, setSubmitLoading] = useState(false);
   const [cancelLoading, setCancelLoading] = useState(false);
+
+  const requestsPerPage = 3;
+  const totalRequestPages = Math.ceil(requestHistory.length / requestsPerPage);
+  const requestStartIndex = (requestPage - 1) * requestsPerPage;
+  const paginatedRequestHistory = requestHistory.slice(requestStartIndex, requestStartIndex + requestsPerPage);
 
   const [leaveForm, setLeaveForm] = useState({
     dateFrom: '',
@@ -294,6 +300,7 @@ export default function DentistSchedule() {
   }, [showLeaveModal, hasLeaveFormChanges, submitLoading]);
 
   function loadRequests() {
+    setRequestPage(1);
     setRequestLoading(true);
 
     api
@@ -473,16 +480,14 @@ export default function DentistSchedule() {
   function validateLeaveForm() {
     if (pendingLeaveRequest) {
       openValidationModal(
-        'Pending Leave Request',
-        'You already have a pending leave request awaiting admin approval. Please cancel it first before submitting another request.'
+        'Pending Leave Request', 'You already have a pending leave request awaiting admin approval. Please cancel it first before submitting another request.'
       );
       return false;
     }
 
     if (!leaveForm.dateFrom || !leaveForm.dateTo) {
       openValidationModal(
-        'Incomplete Leave Date',
-        'Please select both From Date and To Date before submitting your leave request.'
+        'Incomplete Leave Date', 'Please select both From Date and To Date before submitting your leave request.'
       );
       return false;
     }
@@ -731,8 +736,7 @@ export default function DentistSchedule() {
 
                 {pendingLeaveRequest && (
                   <p style={styles.warningText}>
-                    You have a pending leave request. Cancel it first before
-                    submitting another date range.
+                    You have a pending leave request. Cancel it first before submitting another date range.
                   </p>
                 )}
               </div>
@@ -804,7 +808,7 @@ export default function DentistSchedule() {
                 ) : requestHistory.length === 0 ? (
                   <div style={styles.emptyState}>No requests found.</div>
                 ) : (
-                  requestHistory.map((request) => {
+                  paginatedRequestHistory.map((request) => {
                     const isLeave = request.request_type === 'leave';
                     const title = isLeave
                       ? 'Leave Request'
@@ -819,8 +823,7 @@ export default function DentistSchedule() {
                           request.date_to
                         )} ${
                           getLeaveDays(request.date_from, request.date_to) === 1
-                            ? 'day'
-                            : 'days'
+                            ? 'day' : 'days'
                         }`
                       : `To: ${request.requested_branch_name || '-'} (${
                           request.transfer_type || ''
@@ -875,11 +878,7 @@ export default function DentistSchedule() {
                           </p>
 
                           <div style={styles.requestButtonGroup}>
-                            <button
-                              type="button"
-                              style={styles.requestDetailsButton}
-                              onClick={() => setSelectedRequest(request)}
-                            >
+                            <button type="button" style={styles.requestDetailsButton} onClick={() => setSelectedRequest(request)} >
                               View Details
                             </button>
 
@@ -917,10 +916,27 @@ export default function DentistSchedule() {
               </div>
 
               {requestHistory.length > 0 && (
-                <p style={styles.requestCount}>
-                  Showing {requestHistory.length} of {requestHistory.length}{' '}
-                  requests
-                </p>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14, marginTop: 20, flexWrap: 'wrap' }}>
+                  <p style={{ ...styles.requestCount, margin: 0, textAlign: 'left' }}>
+                    Showing {requestStartIndex + 1}–{Math.min(requestStartIndex + requestsPerPage, requestHistory.length)} of {requestHistory.length} requests
+                  </p>
+
+                  {totalRequestPages > 1 && (
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
+                      <button type="button" onClick={() => setRequestPage((page) => Math.max(page - 1, 1))} disabled={requestPage === 1} style={{ padding: '8px 12px', border: '1px solid #d4af37', borderRadius: 8, background: requestPage === 1 ? '#f5f1e6' : '#ffffff', color: requestPage === 1 ? '#b8aa86' : '#8b6508', cursor: requestPage === 1 ? 'not-allowed' : 'pointer', fontSize: 12, fontWeight: 700 }}>
+                        Previous
+                      </button>
+
+                      <span style={{ color: '#81745b', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' }}>
+                        Page {requestPage} of {totalRequestPages}
+                      </span>
+
+                      <button type="button" onClick={() => setRequestPage((page) => Math.min(page + 1, totalRequestPages))} disabled={requestPage === totalRequestPages} style={{ padding: '9px 12px', border: '1px solid #d4af37', borderRadius: 8, background: requestPage === totalRequestPages ? '#f5f1e6' : '#ffffff', color: requestPage === totalRequestPages ? '#b8aa86' : '#8b6508', cursor: requestPage === totalRequestPages ? 'not-allowed' : 'pointer', fontSize: 12, fontWeight: 700 }}>
+                        Next
+                      </button>
+                    </div>
+                  )}
+                </div>
               )}
             </section>
           </div>
@@ -969,9 +985,7 @@ export default function DentistSchedule() {
             <div style={styles.leaveDaysBox}>
               Leave Duration:{' '}
               <strong>
-                {leaveDays > 0
-                  ? `${leaveDays} ${leaveDays === 1 ? 'day' : 'days'}`
-                  : '0 day'}
+                {leaveDays > 0 ? `${leaveDays} ${leaveDays === 1 ? 'day' : 'days'}` : '0 day'}
               </strong>
             </div>
 
