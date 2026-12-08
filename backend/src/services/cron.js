@@ -1,3 +1,4 @@
+
 const cron = require('node-cron');
 const pool = require('../config/db');
 const { sendPushToUser } = require('./push');
@@ -10,6 +11,7 @@ async function createNotification(userId, type, title, body, relatedType, relate
      VALUES (?, ?, ?, ?, ?, ?)`,
     [userId, type, title, body, relatedType || null, relatedId || null]
   );
+
   return result.insertId;
 }
 
@@ -27,6 +29,30 @@ function formatDentistName(name) {
   return cleanName.toLowerCase().startsWith('dr.') ? cleanName : `Dr. ${cleanName}`;
 }
 
+// AUTOMATIC NO SHOW CHECKER
+async function markMissedAppointments() {
+  try {
+    const [result] = await pool.query(
+      `UPDATE appointments
+       SET status = 'no_show'
+       WHERE status IN ('scheduled', 'rescheduled')
+         AND start_time <= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 15 MINUTE)`
+    );
+
+    if (result.affectedRows > 0) {
+      console.log(
+        `[cron] Automatically marked ${result.affectedRows} appointments as No Show`
+      );
+    }
+
+    return { marked_as_no_show: result.affectedRows };
+  } catch (err) {
+    console.error('[cron] No Show checking error:', err);
+    return { error: err.message };
+  }
+}
+
+// APPOINTMENT REMINDERS
 async function sendAppointmentReminders() {
   try {
     const [appts24] = await pool.query(
@@ -46,6 +72,7 @@ async function sendAppointmentReminders() {
       const localTime = formatClinicTime(a.start_time);
       const dentistName = formatDentistName(a.dentist_name);
       const body24 = `Your ${a.service_name} appointment is tomorrow at ${localTime} with ${dentistName} at ${a.branch_name}.`;
+
       const notificationId = await createNotification(
         a.patient_id,
         'appointment_reminder',
@@ -54,10 +81,26 @@ async function sendAppointmentReminders() {
         'appointment',
         a.id
       );
-      sendPushToUser(a.patient_id, { title: 'Appointment Reminder', body: body24, data: { type: 'appointment_reminder', appointment_id: a.id, notification_id: notificationId } }).catch(() => {});
-      await pool.query('UPDATE appointments SET reminder_sent_24h = TRUE WHERE id = ?', [a.id]);
+
+      sendPushToUser(a.patient_id, {
+        title: 'Appointment Reminder',
+        body: body24,
+        data: {
+          type: 'appointment_reminder',
+          appointment_id: a.id,
+          notification_id: notificationId,
+        },
+      }).catch(() => {});
+
+      await pool.query(
+        'UPDATE appointments SET reminder_sent_24h = TRUE WHERE id = ?',
+        [a.id]
+      );
     }
-    if (appts24.length > 0) console.log(`[cron] Sent ${appts24.length} 24-hour reminders`);
+
+    if (appts24.length > 0) {
+      console.log(`[cron] Sent ${appts24.length} 24-hour reminders`);
+    }
 
     const [appts2] = await pool.query(
       `SELECT a.id, a.patient_id, a.start_time, a.dentist_id,
@@ -76,6 +119,7 @@ async function sendAppointmentReminders() {
       const localTime = formatClinicTime(a.start_time);
       const dentistName = formatDentistName(a.dentist_name);
       const body2h = `Your ${a.service_name} appointment is at ${localTime} with ${dentistName} at ${a.branch_name}. Please prepare and arrive on time.`;
+
       const notificationId = await createNotification(
         a.patient_id,
         'appointment_reminder',
@@ -84,10 +128,26 @@ async function sendAppointmentReminders() {
         'appointment',
         a.id
       );
-      sendPushToUser(a.patient_id, { title: 'Appointment Reminder', body: body2h, data: { type: 'appointment_reminder_2h', appointment_id: a.id, notification_id: notificationId } }).catch(() => {});
-      await pool.query('UPDATE appointments SET reminder_sent_2h = TRUE WHERE id = ?', [a.id]);
+
+      sendPushToUser(a.patient_id, {
+        title: 'Appointment Reminder',
+        body: body2h,
+        data: {
+          type: 'appointment_reminder_2h',
+          appointment_id: a.id,
+          notification_id: notificationId,
+        },
+      }).catch(() => {});
+
+      await pool.query(
+        'UPDATE appointments SET reminder_sent_2h = TRUE WHERE id = ?',
+        [a.id]
+      );
     }
-    if (appts2.length > 0) console.log(`[cron] Sent ${appts2.length} 2-hour reminders`);
+
+    if (appts2.length > 0) {
+      console.log(`[cron] Sent ${appts2.length} 2-hour reminders`);
+    }
 
     const [appts1] = await pool.query(
       `SELECT a.id, a.patient_id, a.start_time, a.dentist_id,
@@ -106,6 +166,7 @@ async function sendAppointmentReminders() {
       const localTime = formatClinicTime(a.start_time);
       const dentistName = formatDentistName(a.dentist_name);
       const body1h = `Your ${a.service_name} appointment is at ${localTime} with ${dentistName} at ${a.branch_name}. This is your final reminder. Please arrive on time.`;
+
       const notificationId = await createNotification(
         a.patient_id,
         'appointment_reminder',
@@ -114,49 +175,80 @@ async function sendAppointmentReminders() {
         'appointment',
         a.id
       );
-      sendPushToUser(a.patient_id, { title: 'Appointment Reminder', body: body1h, data: { type: 'appointment_reminder_1h', appointment_id: a.id, notification_id: notificationId } }).catch(() => {});
-      await pool.query('UPDATE appointments SET reminder_sent_1h = TRUE WHERE id = ?', [a.id]);
-    }
-    if (appts1.length > 0) console.log(`[cron] Sent ${appts1.length} 1-hour reminders`);
 
-    return { sent_24h: appts24.length, sent_2h: appts2.length, sent_1h: appts1.length };
+      sendPushToUser(a.patient_id, {
+        title: 'Appointment Reminder',
+        body: body1h,
+        data: {
+          type: 'appointment_reminder_1h',
+          appointment_id: a.id,
+          notification_id: notificationId,
+        },
+      }).catch(() => {});
+
+      await pool.query(
+        'UPDATE appointments SET reminder_sent_1h = TRUE WHERE id = ?',
+        [a.id]
+      );
+    }
+
+    if (appts1.length > 0) {
+      console.log(`[cron] Sent ${appts1.length} 1-hour reminders`);
+    }
+
+    return {
+      sent_24h: appts24.length,
+      sent_2h: appts2.length,
+      sent_1h: appts1.length,
+    };
   } catch (err) {
     console.error('[cron] Appointment reminder error:', err);
     return { error: err.message };
   }
 }
 
+// PATIENT RECALL REMINDERS
 async function sendRecallReminders() {
   try {
     const [patients] = await pool.query(
-      `SELECT id, name, recall_reminder_sent_at FROM users WHERE role = 'patient'`
+      `SELECT id, name, recall_reminder_sent_at
+       FROM users
+       WHERE role = 'patient'`
     );
 
     let sent = 0;
+
     for (const p of patients) {
       const [lastApptRows] = await pool.query(
-        `SELECT start_time FROM appointments
+        `SELECT start_time
+         FROM appointments
          WHERE patient_id = ? AND status = 'completed'
-         ORDER BY start_time DESC LIMIT 1`,
+         ORDER BY start_time DESC
+         LIMIT 1`,
         [p.id]
       );
+
       if (lastApptRows.length === 0) continue;
 
       const lastVisitDate = new Date(lastApptRows[0].start_time);
+
       const monthsSinceLastVisit =
         (Date.now() - lastVisitDate.getTime()) / (1000 * 60 * 60 * 24 * 30);
 
-      let recallMonths = 6;
+      const recallMonths = 6;
 
       if (monthsSinceLastVisit < recallMonths) continue;
 
       if (p.recall_reminder_sent_at) {
         const daysSinceLastSent =
-          (Date.now() - new Date(p.recall_reminder_sent_at).getTime()) / (1000 * 60 * 60 * 24);
+          (Date.now() - new Date(p.recall_reminder_sent_at).getTime()) /
+          (1000 * 60 * 60 * 24);
+
         if (daysSinceLastSent < 30) continue;
       }
 
       const recallBody = `Your last visit was ${Math.floor(monthsSinceLastVisit)} months ago. We recommend visits every ${recallMonths} months. Book an appointment when ready.`;
+
       const notificationId = await createNotification(
         p.id,
         'recall',
@@ -165,14 +257,28 @@ async function sendRecallReminders() {
         null,
         null
       );
-      sendPushToUser(p.id, { title: 'Time for a check-up', body: recallBody, data: { type: 'recall', notification_id: notificationId } }).catch(() => {});
+
+      sendPushToUser(p.id, {
+        title: 'Time for a check-up',
+        body: recallBody,
+        data: {
+          type: 'recall',
+          notification_id: notificationId,
+        },
+      }).catch(() => {});
+
       await pool.query(
         'UPDATE users SET recall_reminder_sent_at = NOW() WHERE id = ?',
         [p.id]
       );
+
       sent++;
     }
-    if (sent > 0) console.log(`[cron] Sent ${sent} recall reminders`);
+
+    if (sent > 0) {
+      console.log(`[cron] Sent ${sent} recall reminders`);
+    }
+
     return { sent };
   } catch (err) {
     console.error('[cron] Recall reminder error:', err);
@@ -180,15 +286,14 @@ async function sendRecallReminders() {
   }
 }
 
+// EXPIRE ANNOUNCEMENTS
 async function expireAnnouncements() {
   try {
     const [result] = await pool.query(
-      `
-      UPDATE website_announcements
-      SET status = 'expired'
-      WHERE end_date < NOW()
-      AND status = 'active'
-      `
+      `UPDATE website_announcements
+       SET status = 'expired'
+       WHERE end_date < NOW()
+         AND status = 'active'`
     );
 
     if (result.affectedRows > 0) {
@@ -200,12 +305,8 @@ async function expireAnnouncements() {
     return {
       expired: result.affectedRows,
     };
-
   } catch (err) {
-    console.error(
-      "[cron] Announcement expiration error:",
-      err
-    );
+    console.error('[cron] Announcement expiration error:', err);
 
     return {
       error: err.message,
@@ -213,28 +314,34 @@ async function expireAnnouncements() {
   }
 }
 
+// START CRON JOBS
 function startCronJobs() {
+  // Appointment reminders every 5 minutes
   cron.schedule('*/5 * * * *', async () => {
     console.log('[cron] Running appointment reminder job...');
     await sendAppointmentReminders();
   });
 
+  // Automatically mark overdue appointments as No Show every minute
+  cron.schedule('* * * * *', async () => {
+    await markMissedAppointments();
+  });
 
+  // Daily patient recall reminders at 8:00 AM
   cron.schedule('0 8 * * *', async () => {
     console.log('[cron] Running daily recall reminder job...');
     await sendRecallReminders();
   }, {
-    timezone: 'Asia/Manila'
+    timezone: CLINIC_TIMEZONE,
   });
 
-
+  // Check expired announcements every minute
   cron.schedule('* * * * *', async () => {
     console.log('[cron] Checking expired announcements...');
     await expireAnnouncements();
   }, {
-    timezone: 'Asia/Manila'
+    timezone: CLINIC_TIMEZONE,
   });
-
 
   console.log('[cron] Scheduled jobs started');
 }
@@ -244,4 +351,5 @@ module.exports = {
   sendAppointmentReminders,
   sendRecallReminders,
   expireAnnouncements,
-}
+  markMissedAppointments,
+};
