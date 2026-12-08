@@ -450,15 +450,15 @@
 
     stockNumbers: {
       display: 'grid',
-      gridTemplateColumns: '1fr',
-      gap: 12,
+      gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+      gap: 8,
       marginBottom: 18,
     },
 
     stockNumberBox: {
       background: '#f8fafc',
-      borderRadius: 16,
-      padding: 15,
+      borderRadius: 12,
+      padding: 12,
       minWidth: 0,
     },
 
@@ -467,6 +467,7 @@
       color: '#64748b',
       marginBottom: 5,
       marginTop: 0,
+      fontWeight: 600,
     },
 
     stockNumberValue: {

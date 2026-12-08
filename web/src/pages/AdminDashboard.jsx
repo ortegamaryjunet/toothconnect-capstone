@@ -47,6 +47,7 @@ export default function AdminDashboard() {
       inStock: 0,
       lowStock: 0,
       outStock: 0,
+      items: [],
     },
     incomeExpenses: {
       income: Array(12).fill(0),
@@ -87,25 +88,15 @@ export default function AdminDashboard() {
   const dashboardStats = dashboardData.stats;
   const stockSummary = dashboardData.stockSummary;
 
-  const totalStock =
-    stockSummary.inStock + stockSummary.lowStock + stockSummary.outStock;
+  const totalStock = stockSummary.inStock + stockSummary.lowStock + stockSummary.outStock;
 
-  const inStockPercent =
-    totalStock > 0 ? (stockSummary.inStock / totalStock) * 100 : 0;
+  const inStockPercent = totalStock > 0 ? (stockSummary.inStock / totalStock) * 100 : 0;
 
-  const lowStockPercent =
-    totalStock > 0 ? (stockSummary.lowStock / totalStock) * 100 : 0;
+  const lowStockPercent = totalStock > 0 ? (stockSummary.lowStock / totalStock) * 100 : 0;
 
-  const outStockPercent =
-    totalStock > 0 ? (stockSummary.outStock / totalStock) * 100 : 0;
+  const outStockPercent = totalStock > 0 ? (stockSummary.outStock / totalStock) * 100 : 0;
 
-  const dashboardYears = useMemo(() => {
-    const lastYear = Math.max(firstDashboardYear, currentYear + 4);
-    return Array.from(
-      { length: lastYear - firstDashboardYear + 1 },
-      (_, index) => firstDashboardYear + index
-    );
-  }, [currentYear]);
+  const dashboardYears = useMemo(() => Array.from({ length: 100 }, (_, index) => firstDashboardYear + index), []);
 
   useEffect(() => {
     function handleResize() {
@@ -287,20 +278,7 @@ export default function AdminDashboard() {
 
   const incomeChartData = useMemo(() => {
     return {
-      labels: [
-        'Jan',
-        'Feb',
-        'Mar',
-        'Apr',
-        'May',
-        'Jun',
-        'Jul',
-        'Aug',
-        'Sep',
-        'Oct',
-        'Nov',
-        'Dec',
-      ],
+      labels: [ 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', ],
       datasets: [
         {
           label: 'Income',
@@ -438,27 +416,18 @@ export default function AdminDashboard() {
         </div>
 
         <nav style={styles.menu}>
-          <Link
-            to="/admin"
-            style={{ ...styles.menuItem, ...styles.menuItemActive }}
-          >
+          <Link to="/admin" style={{ ...styles.menuItem, ...styles.menuItemActive }}>
             <i className="fi fi-rr-chart-histogram" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Dashboard</span>
           </Link>
 
           <Link to="/adminPatients" style={styles.menuItem}>
-            <i
-              className="fi fi-rr-clipboard-user"
-              style={styles.menuItemIcon}
-            ></i>
+            <i className="fi fi-rr-clipboard-user" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Patient Records</span>
           </Link>
 
           <Link to="/adminEmployees" style={styles.menuItem}>
-            <i
-              className="fi fi-rr-stethoscope"
-              style={styles.menuItemIcon}
-            ></i>
+            <i className="fi fi-rr-stethoscope" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Clinic Employee</span>
           </Link>
 
@@ -473,10 +442,7 @@ export default function AdminDashboard() {
           </Link>
 
           <Link to="/adminLogs" style={styles.menuItem}>
-            <i
-              className="fi fi-rr-clipboard-list"
-              style={styles.menuItemIcon}
-            ></i>
+            <i className="fi fi-rr-clipboard-list" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Audit Logs</span>
           </Link>
 
@@ -487,10 +453,7 @@ export default function AdminDashboard() {
           </Link>
 
           <Link to="/adminReports" style={styles.menuItem}>
-            <i
-              className="fi fi-rr-chart-line-up"
-              style={styles.menuItemIcon}
-            ></i>
+            <i className="fi fi-rr-chart-line-up" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Reports</span>
           </Link>
 
@@ -503,15 +466,8 @@ export default function AdminDashboard() {
         <div style={styles.logoutSection}>
           <div style={styles.dropdownDivider}></div>
 
-          <button
-            type="button"
-            style={{ ...styles.menuItem, ...styles.logoutItem, width: '100%' }}
-            onClick={openLogoutModal}
-          >
-            <i
-              className="fi fi-rr-sign-out-alt"
-              style={styles.menuItemIcon}
-            ></i>
+          <button type="button" style={{ ...styles.menuItem, ...styles.logoutItem, width: '100%' }} onClick={openLogoutModal}>
+            <i className="fi fi-rr-sign-out-alt" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Logout</span>
           </button>
         </div>
@@ -570,14 +526,8 @@ export default function AdminDashboard() {
             </div>
 
             <div style={styles.summaryCard}>
-              <div
-                style={{ ...styles.summaryIcon, ...styles.summaryIconGreen }}
-              >
-                <img
-                  src={appointmentIcon}
-                  alt="Appointments"
-                  style={styles.summaryIconImg}
-                />
+              <div style={{ ...styles.summaryIcon, ...styles.summaryIconGreen }}>
+                <img src={appointmentIcon} alt="Appointments" style={styles.summaryIconImg} />
               </div>
 
               <div>
@@ -589,14 +539,8 @@ export default function AdminDashboard() {
             </div>
 
             <div style={styles.summaryCard}>
-              <div
-                style={{ ...styles.summaryIcon, ...styles.summaryIconPurple }}
-              >
-                <img
-                  src={staffIcon}
-                  alt="Employees"
-                  style={styles.summaryIconImg}
-                />
+              <div style={{ ...styles.summaryIcon, ...styles.summaryIconPurple }}>
+                <img src={staffIcon} alt="Employees" style={styles.summaryIconImg} />
               </div>
 
               <div>
@@ -608,14 +552,8 @@ export default function AdminDashboard() {
             </div>
 
             <div style={styles.summaryCard}>
-              <div
-                style={{ ...styles.summaryIcon, ...styles.summaryIconOrange }}
-              >
-                <img
-                  src={revenueIcon}
-                  alt="Revenue"
-                  style={styles.summaryIconImg}
-                />
+              <div style={{ ...styles.summaryIcon, ...styles.summaryIconOrange }}>
+                <img src={revenueIcon} alt="Revenue" style={styles.summaryIconImg} />
               </div>
 
               <div>
@@ -638,15 +576,11 @@ export default function AdminDashboard() {
                 </div>
 
                 <div style={styles.dateFilter}>
-                  <select
-                    id="admin-patient-visit-month"
-                    name="adminPatientVisitMonth"
-                    value={visitMonth}
+                  <select id="admin-patient-visit-month" name="adminPatientVisitMonth" value={visitMonth}
                     onChange={(event) =>
                       setVisitMonth(Number(event.target.value))
                     }
-                    style={styles.select}
-                  >
+                    style={styles.select}>
                     <option value="0">January</option>
                     <option value="1">February</option>
                     <option value="2">March</option>
@@ -661,15 +595,11 @@ export default function AdminDashboard() {
                     <option value="11">December</option>
                   </select>
 
-                  <select
-                    id="admin-patient-visit-year"
-                    name="adminPatientVisitYear"
-                    value={visitYear}
+                  <select id="admin-patient-visit-year" name="adminPatientVisitYear" value={visitYear}
                     onChange={(event) =>
                       setVisitYear(Number(event.target.value))
                     }
-                    style={styles.select}
-                  >
+                    style={styles.select}>
                     {dashboardYears.map((year) => (
                       <option key={year} value={year}>
                         {year}
@@ -699,9 +629,19 @@ export default function AdminDashboard() {
               <div style={styles.stockNumbers}>
                 <div style={styles.stockNumberBox}>
                   <p style={styles.stockNumberLabel}>Total Product</p>
-                  <h4 style={styles.stockNumberValue}>
-                    {stockSummary.totalProduct}
-                  </h4>
+                  <h4 style={styles.stockNumberValue}>{stockSummary.totalProduct}</h4>
+                </div>
+                <div style={styles.stockNumberBox}>
+                  <p style={styles.stockNumberLabel}>In Stock</p>
+                  <h4 style={{ ...styles.stockNumberValue, color: '#16a34a' }}>{stockSummary.inStock}</h4>
+                </div>
+                <div style={styles.stockNumberBox}>
+                  <p style={styles.stockNumberLabel}>Low Stock</p>
+                  <h4 style={{ ...styles.stockNumberValue, color: '#d97706' }}>{stockSummary.lowStock}</h4>
+                </div>
+                <div style={styles.stockNumberBox}>
+                  <p style={styles.stockNumberLabel}>Out of Stock</p>
+                  <h4 style={{ ...styles.stockNumberValue, color: '#dc2626' }}>{stockSummary.outStock}</h4>
                 </div>
               </div>
 
@@ -733,6 +673,56 @@ export default function AdminDashboard() {
                 <span>Low Stock</span>
                 <span>Out of Stock</span>
               </div>
+
+              <div style={{ marginTop: '24px', borderTop: '1px solid #edf0f4', paddingTop: '16px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
+                  <h4 style={{ fontSize: '14px', fontWeight: 700, color: '#1e293b', margin: 0 }}>
+                    Inventory Items
+                  </h4>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  {(stockSummary.items || [])
+                    .slice()
+                    .sort((a, b) => {
+                      const priority = { 'Out of Stock': 0, 'Low Stock': 1, 'In Stock': 2 };
+                      return (priority[a.status] ?? 3) - (priority[b.status] ?? 3);
+                    })
+                    .slice(0, 3)
+                    .map((item, index) => {
+                      const statusColors = {
+                        'In Stock': { color: '#15803d', background: '#dcfce7' },
+                        'Low Stock': { color: '#b45309', background: '#fef3c7' },
+                        'Out of Stock': { color: '#dc2626', background: '#fee2e2' },
+                      };
+
+                      const statusStyle = statusColors[item.status] || statusColors['In Stock'];
+
+                      return (
+                        <div key={item._id || item.id || index} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <p style={{ fontSize: '12px', fontWeight: 600, color: '#334155', margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {item.name}
+                            </p>
+                            <span style={{ fontSize: '11px', color: '#94a3b8' }}>
+                              {item.quantity} {item.unit || 'pcs'}
+                            </span>
+                          </div>
+
+                          <span style={{ background: statusStyle.background, color: statusStyle.color, fontSize: '10px', fontWeight: 600, padding: '5px 8px', borderRadius: '20px', whiteSpace: 'nowrap' }}>
+                            {item.status}
+                          </span>
+                        </div>
+                      );
+                    })}
+
+                  {(!stockSummary.items || stockSummary.items.length === 0) && (
+                    <p style={{ fontSize: '12px', color: '#94a3b8', textAlign: 'center', padding: '12px 0' }}>
+                      No inventory items available.
+                    </p>
+                  )}
+                </div>
+              </div>
             </div>
 
             <div style={{ ...styles.dashboardCard, ...styles.tallCard }}>
@@ -740,17 +730,11 @@ export default function AdminDashboard() {
                 <div>
                   <h3 style={styles.cardTitle}>Income & Expenses</h3>
                   <p style={styles.cardSubtitle}>
-                    Monthly financial overview.
+                    Yearly financial overview.
                   </p>
                 </div>
 
-                <select
-                  id="admin-income-expense-year"
-                  name="adminIncomeExpenseYear"
-                  value={incomeYear}
-                  onChange={(event) => setIncomeYear(Number(event.target.value))}
-                  style={styles.select}
-                >
+                <select id="admin-income-expense-year" name="adminIncomeExpenseYear" value={incomeYear} onChange={(event) => setIncomeYear(Number(event.target.value))} style={styles.select}>
                   {dashboardYears.map((year) => (
                     <option key={year} value={year}>
                       {year}
@@ -886,19 +870,11 @@ export default function AdminDashboard() {
             <p style={styles.modalText}>Are you sure you want to log out?</p>
 
             <div style={styles.modalActions}>
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.cancelBtn }}
-                onClick={closeLogoutModal}
-              >
+              <button type="button" style={{ ...styles.modalButton, ...styles.cancelBtn }} onClick={closeLogoutModal}>
                 Cancel
               </button>
 
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.logoutBtn }}
-                onClick={handleLogout}
-              >
+              <button type="button" style={{ ...styles.modalButton, ...styles.logoutBtn }} onClick={handleLogout}>
                 Logout
               </button>
             </div>
