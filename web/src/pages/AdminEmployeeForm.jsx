@@ -2574,9 +2574,7 @@ export default function AdminEmployeeForm() {
                   <>
                     <input type="hidden" name="recepShiftType" value="Custom Hours" readOnly />
                     <div style={styles.timeGroup}>
-                      <select
-                        name="recepWorkStart"
-                        value={recepWorkStart}
+                      <select name="recepWorkStart" value={recepWorkStart}
                         onChange={(event) => {
                           setRecepWorkStart(event.target.value);
                           if (event.target.value) {
@@ -2587,35 +2585,16 @@ export default function AdminEmployeeForm() {
                             });
                           }
                         }}
-                        style={{
-                          ...styles.input,
-                          ...(formErrors.has('recepWorkStart') ? { borderColor: '#dc2626', borderWidth: '2px' } : {}),
-                        }}
-                      >
+                        style={{...styles.input, ...(formErrors.has('recepWorkStart') ? { borderColor: '#dc2626', borderWidth: '2px' } : {})}}>
                         <option value="" disabled>Start time</option>
                         {timeSlots.map((slot) => (
                           <option key={slot.value} value={slot.value}>{slot.label}</option>
                         ))}
                       </select>
+                      
                       <span style={styles.separator}>to</span>
-                      <select
-                        name="recepWorkEnd"
-                        value={recepWorkEnd}
-                        onChange={(event) => {
-                          setRecepWorkEnd(event.target.value);
-                          if (event.target.value) {
-                            setFormErrors((prev) => {
-                              const next = new Set(prev);
-                              next.delete('recepWorkEnd');
-                              return next;
-                            });
-                          }
-                        }}
-                        style={{
-                          ...styles.input,
-                          ...(formErrors.has('recepWorkEnd') ? { borderColor: '#dc2626', borderWidth: '2px' } : {}),
-                        }}
-                      >
+                      
+                      <select name="recepWorkEnd" value={recepWorkEnd} onChange={(event) => { setRecepWorkEnd(event.target.value); if (event.target.value) { setFormErrors((prev) => { const next = new Set(prev); next.delete('recepWorkEnd'); return next; }); } }} style={{ ...styles.input, ...(formErrors.has('recepWorkEnd') ? { borderColor: '#dc2626', borderWidth: '2px' } : {}) }}>
                         <option value="" disabled>End time</option>
                         {timeSlots.map((slot) => (
                           <option key={slot.value} value={slot.value}>{slot.label}</option>
@@ -2632,26 +2611,9 @@ export default function AdminEmployeeForm() {
               </div>
             </div>
             <div style={styles.rowTwo}>
-              <FieldRaw
-                label="Start Date"
-                name="startDate"
-                type="date"
-                min={today}
-                onChange={(event) => clearRequiredFieldError('startDate', event.target.value)}
-                hasError={formErrors.has('startDate')}
-                errorMessage={getRequiredFieldMessage('startDate')}
-                styles={styles}
-              />
-              <SelectFieldRaw
-                label="Employment Type"
-                name="employmentType"
-                placeholder="Select Type"
-                options={EMPLOYMENT_TYPES}
-                onChange={(event) => clearRequiredFieldError('employmentType', event.target.value)}
-                hasError={formErrors.has('employmentType')}
-                errorMessage={getRequiredFieldMessage('employmentType')}
-                styles={styles}
-              />
+              <FieldRaw label="Start Date" name="startDate" type="date" min={today} onChange={(event) => clearRequiredFieldError('startDate', event.target.value)} hasError={formErrors.has('startDate')} errorMessage={getRequiredFieldMessage('startDate')} styles={styles} />
+
+              <SelectFieldRaw label="Employment Type" name="employmentType" placeholder="Select Type" options={EMPLOYMENT_TYPES} onChange={(event) => clearRequiredFieldError('employmentType', event.target.value)} hasError={formErrors.has('employmentType')} errorMessage={getRequiredFieldMessage('employmentType')} styles={styles} />
             </div>
           </>
         )}
@@ -2693,11 +2655,9 @@ export default function AdminEmployeeForm() {
     return errorModalMessage !== 'Please fix the highlighted errors before submitting.';
   }
 
-  // ─── Page render ──────────────────────────────────────────────────────────
-
   return (
     <main style={styles.pageWrapper}>
-      <form style={styles.employeeForm} onSubmit={handleSubmit}>
+      <form style={styles.employeeForm} onSubmit={handleSubmit} noValidate>
         <div style={styles.container}>
           <div style={styles.header}>
             <button type="button" style={styles.backBtn} onClick={handleBackClick} aria-label="Go back">Back</button>
@@ -2708,14 +2668,7 @@ export default function AdminEmployeeForm() {
           <div style={styles.radioGroup}>
             {['dentist', 'dentalAssistant', 'receptionist'].map((type) => (
               <label key={type} style={styles.employeeTypeLabel}>
-                <input
-                  type="radio"
-                  name="employeeType"
-                  value={type}
-                  checked={employeeType === type}
-                  onChange={handleEmployeeTypeChange}
-                  style={styles.radioInput}
-                />
+                <input type="radio" name="employeeType" value={type} checked={employeeType === type} onChange={handleEmployeeTypeChange} style={styles.radioInput} />
                 {type === 'dentist' ? 'Dentist' : type === 'dentalAssistant' ? 'Dental Assistant' : 'Receptionist'}
               </label>
             ))}
@@ -2766,11 +2719,7 @@ export default function AdminEmployeeForm() {
               The employee record has been successfully saved.
             </p>
             <div style={styles.modalActions}>
-              <button
-                type="button"
-                style={{ ...styles.modalButton, background: '#16a34a', color: '#ffffff' }}
-                onClick={() => navigate('/adminEmployees')}
-              >
+              <button type="button" style={{ ...styles.modalButton, background: '#16a34a', color: '#ffffff' }} onClick={() => navigate('/adminEmployees')}>
                 Done
               </button>
             </div>
@@ -2787,11 +2736,7 @@ export default function AdminEmployeeForm() {
             {shouldShowErrorModalTitle() && <h2 style={styles.modalTitle}>{getErrorModalTitle()}</h2>}
             {shouldShowErrorModalMessage() && <p style={styles.modalText}>{errorModalMessage}</p>}
             <div style={styles.modalActions}>
-              <button
-                type="button"
-                style={{ ...styles.modalButton, background: '#dc2626', color: '#ffffff' }}
-                onClick={() => setShowErrorModal(false)}
-              >
+              <button type="button" style={{ ...styles.modalButton, background: '#dc2626', color: '#ffffff' }} onClick={() => setShowErrorModal(false)}>
                 OK
               </button>
             </div>
