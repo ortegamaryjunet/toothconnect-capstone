@@ -15,9 +15,7 @@ export default function AdminLogs() {
 
   const [showLogoutModal, setShowLogoutModal] = useState(false);
 
-  const [screenWidth, setScreenWidth] = useState(
-    typeof window !== 'undefined' ? window.innerWidth : 1200
-  );
+  const [screenWidth, setScreenWidth] = useState(typeof window !== 'undefined' ? window.innerWidth : 1200);
 
   const [searchValue, setSearchValue] = useState('');
 
@@ -104,12 +102,12 @@ export default function AdminLogs() {
         const rows = (data.logs || []).map((row) => ({
           id: row.id,
           dateTime: formatLogDateTime(row.created_at),
-          role: row.user_role
-            ? row.user_role.charAt(0).toUpperCase() + row.user_role.slice(1)
-            : 'Unknown',
+          role: row.user_role ? row.user_role.charAt(0).toUpperCase() + row.user_role.slice(1) : 'Unknown',
           name: row.user_name || 'Unknown',
-          action: ACTION_LABEL_MAP[row.action] || row.action,
-          module: MODULE_MAP[row.action] || 'System',
+          action: ACTION_LABEL_MAP[row.action] || row.action || 'Unknown action',
+          activityDetails: row.description || row.activity_details || 'No activity details available',
+          importantDetails: row.important_details || row.details || 'N/A',
+          module: MODULE_MAP[row.action] || row.module || 'System',
           deviceBrowser: row.device_browser || 'N/A',
           status: row.log_status === 'failed' ? 'Failed' : 'Success',
         }));
@@ -177,30 +175,27 @@ export default function AdminLogs() {
       const name = String(log.name).toLowerCase();
       const action = String(log.action).toLowerCase();
       const module = String(log.module).toLowerCase();
+      const activityDetails = String(log.activityDetails).toLowerCase();
+      const importantDetails = String(log.importantDetails).toLowerCase();
+      const deviceBrowser = String(log.deviceBrowser).toLowerCase();
       const role = String(log.role).toLowerCase();
       const rowDate = String(log.dateTime).substring(0, 10);
 
       const matchesSearch =
         name.includes(search) ||
         action.includes(search) ||
-        module.includes(search);
+        module.includes(search) ||
+        activityDetails.includes(search) ||
+        importantDetails.includes(search) ||
+        deviceBrowser.includes(search);
 
-      const matchesFromDate =
-        !appliedFromDate || rowDate >= appliedFromDate;
+      const matchesFromDate = !appliedFromDate || rowDate >= appliedFromDate;
 
-      const matchesToDate =
-        !appliedToDate || rowDate <= appliedToDate;
+      const matchesToDate = !appliedToDate || rowDate <= appliedToDate;
 
-      const matchesRole =
-        appliedRoleFilter === 'all' ||
-        role === appliedRoleFilter.toLowerCase();
+      const matchesRole = appliedRoleFilter === 'all' || role === appliedRoleFilter.toLowerCase();
 
-      return (
-        matchesSearch &&
-        matchesFromDate &&
-        matchesToDate &&
-        matchesRole
-      );
+      return (matchesSearch && matchesFromDate && matchesToDate && matchesRole);
     });
   }, [
     auditLogs,
@@ -313,26 +308,17 @@ export default function AdminLogs() {
 
         <nav style={styles.menu}>
           <Link to="/admin" style={styles.menuItem}>
-            <i
-              className="fi fi-rr-chart-histogram"
-              style={styles.menuItemIcon}
-            ></i>
+            <i className="fi fi-rr-chart-histogram" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Dashboard</span>
           </Link>
 
           <Link to="/adminPatients" style={styles.menuItem}>
-            <i
-              className="fi fi-rr-clipboard-user"
-              style={styles.menuItemIcon}
-            ></i>
+            <i className="fi fi-rr-clipboard-user" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Patient Records</span>
           </Link>
 
           <Link to="/adminEmployees" style={styles.menuItem}>
-            <i
-              className="fi fi-rr-stethoscope"
-              style={styles.menuItemIcon}
-            ></i>
+            <i className="fi fi-rr-stethoscope" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Clinic Employee</span>
           </Link>
 
@@ -346,14 +332,8 @@ export default function AdminLogs() {
             <span style={styles.menuItemText}>Transactions</span>
           </Link>
 
-          <Link
-            to="/adminLogs"
-            style={{ ...styles.menuItem, ...styles.menuItemActive }}
-          >
-            <i
-              className="fi fi-rr-clipboard-list"
-              style={styles.menuItemIcon}
-            ></i>
+          <Link to="/adminLogs" style={{ ...styles.menuItem, ...styles.menuItemActive }}>
+            <i className="fi fi-rr-clipboard-list" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Audit Logs</span>
           </Link>
 
@@ -364,10 +344,7 @@ export default function AdminLogs() {
           </Link>
 
           <Link to="/adminReports" style={styles.menuItem}>
-            <i
-              className="fi fi-rr-chart-line-up"
-              style={styles.menuItemIcon}
-            ></i>
+            <i className="fi fi-rr-chart-line-up" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Reports</span>
           </Link>
 
@@ -380,15 +357,8 @@ export default function AdminLogs() {
         <div style={styles.logoutSection}>
           <div style={styles.dropdownDivider}></div>
 
-          <button
-            type="button"
-            style={{ ...styles.menuItem, ...styles.logoutItem, width: '100%' }}
-            onClick={openLogoutModal}
-          >
-            <i
-              className="fi fi-rr-sign-out-alt"
-              style={styles.menuItemIcon}
-            ></i>
+          <button type="button" style={{ ...styles.menuItem, ...styles.logoutItem, width: '100%' }} onClick={openLogoutModal}>
+            <i className="fi fi-rr-sign-out-alt" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Logout</span>
           </button>
         </div>
@@ -430,7 +400,7 @@ export default function AdminLogs() {
 
               <input
                 type="text"
-                placeholder="Search name, action, or module"
+                placeholder="Search name, action, activity, details, or module"
                 value={searchValue}
                 onChange={(event) => setSearchValue(event.target.value)}
                 style={styles.searchInput}
@@ -505,6 +475,8 @@ export default function AdminLogs() {
                     <th style={styles.tableHead}>Role Type</th>
                     <th style={styles.tableHead}>Name</th>
                     <th style={styles.tableHead}>Action Type</th>
+                    <th style={styles.tableHead}>Activity Details</th>
+                    <th style={styles.tableHead}>Important Details</th>
                     <th style={styles.tableHead}>Module / Section</th>
                     <th style={styles.tableHead}>Device / Browser</th>
                     <th style={styles.tableHead}>Status</th>
@@ -514,7 +486,7 @@ export default function AdminLogs() {
                 <tbody>
                   {paginatedLogs.length === 0 ? (
                     <tr>
-                      <td colSpan="7" style={styles.emptyRow}>
+                      <td colSpan="9" style={styles.emptyRow}>
                         No audit records found.
                       </td>
                     </tr>
@@ -525,6 +497,8 @@ export default function AdminLogs() {
                         <td style={styles.tableCell}>{log.role}</td>
                         <td style={styles.tableCell}>{log.name}</td>
                         <td style={styles.tableCell}>{log.action}</td>
+                        <td style={styles.tableCell}>{log.activityDetails}</td>
+                        <td style={styles.tableCell}>{log.importantDetails}</td>
                         <td style={styles.tableCell}>{log.module}</td>
                         <td style={styles.tableCell}>{log.deviceBrowser}</td>
                         <td style={styles.tableCell}>
@@ -544,14 +518,7 @@ export default function AdminLogs() {
             </div>
 
             <div style={styles.pagination}>
-              <button
-                type="button"
-                onClick={prevPage}
-                disabled={currentPage === 1}
-                style={{ ...styles.pageBtn, ...styles.prevPageBtn,
-                  ...(currentPage === 1 ? styles.pageBtnDisabled : {}),
-                }}
-              >
+              <button type="button" onClick={prevPage} disabled={currentPage === 1} style={{ ...styles.pageBtn, ...styles.prevPageBtn, ...(currentPage === 1 ? styles.pageBtnDisabled : {}) }}>
                 Previous
               </button>
 
@@ -561,14 +528,7 @@ export default function AdminLogs() {
                   : `Page ${currentPage} of ${totalPages}`}
               </span>
 
-              <button
-                type="button"
-                onClick={nextPage}
-                disabled={currentPage >= totalPages}
-                style={{ ...styles.pageBtn, ...styles.nextPageBtn,
-                  ...(currentPage >= totalPages ? styles.pageBtnDisabled : {}),
-                }}
-              >
+              <button type="button" onClick={nextPage} disabled={currentPage >= totalPages} style={{ ...styles.pageBtn, ...styles.nextPageBtn, ...(currentPage >= totalPages ? styles.pageBtnDisabled : {}) }}>
                 Next
               </button>
             </div>
@@ -587,23 +547,14 @@ export default function AdminLogs() {
             </div>
 
             <h2 style={styles.modalTitle}>Confirm Logout</h2>
-
             <p style={styles.modalText}>Are you sure you want to log out?</p>
 
             <div style={styles.modalActions}>
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.cancelBtn }}
-                onClick={closeLogoutModal}
-              >
+              <button type="button" style={{ ...styles.modalButton, ...styles.cancelBtn }} onClick={closeLogoutModal}>
                 Cancel
               </button>
 
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.logoutBtn }}
-                onClick={handleLogout}
-              >
+              <button type="button" style={{ ...styles.modalButton, ...styles.logoutBtn }} onClick={handleLogout}>
                 Logout
               </button>
             </div>
