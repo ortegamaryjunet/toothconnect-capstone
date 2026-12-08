@@ -325,14 +325,10 @@ export default function AdminEmployees() {
 
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [showEmployeeModal, setShowEmployeeModal] = useState(false);
-  const [showEmployeeCloseConfirmModal, setShowEmployeeCloseConfirmModal] =
-    useState(false);
-  const [showEmployeeEditConfirmModal, setShowEmployeeEditConfirmModal] =
-    useState(false);
-  const [showEmployeeEditCancelConfirmModal, setShowEmployeeEditCancelConfirmModal] =
-    useState(false);
-  const [employeeSaveConfirmModal, setEmployeeSaveConfirmModal] =
-    useState(null);
+  const [showEmployeeCloseConfirmModal, setShowEmployeeCloseConfirmModal] = useState(false);
+  const [showEmployeeEditConfirmModal, setShowEmployeeEditConfirmModal] = useState(false);
+  const [showEmployeeEditCancelConfirmModal, setShowEmployeeEditCancelConfirmModal] = useState(false);
+  const [employeeSaveConfirmModal, setEmployeeSaveConfirmModal] = useState(null);
   const [showExportModal, setShowExportModal] = useState(false);
   const [selectedEmployee, setSelectedEmployee] = useState(null);
   const [editedEmployee, setEditedEmployee] = useState(null);
@@ -368,6 +364,9 @@ export default function AdminEmployees() {
 
   const [searchValue, setSearchValue] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [sortBy, setSortBy] = useState('newest');
   const [currentPage, setCurrentPage] = useState(1);
 
   const rowsPerPage = 10;
@@ -555,44 +554,67 @@ export default function AdminEmployees() {
     return employees.filter((employee) => {
       const search = searchValue.toLowerCase().trim();
 
-      const employeeId = String(employee.id).toLowerCase();
-      const role = String(employee.role).toLowerCase();
-      const lastName = String(employee.lastName).toLowerCase();
-      const firstName = String(employee.firstName).toLowerCase();
-      const middleName = String(employee.middleName).toLowerCase();
-      const branch = String(
-        employee.branchAddress || employee.branchName || ''
-      ).toLowerCase();
+      const employeeId = String(employee.id || '').toLowerCase();
+      const role = String(employee.role || '').toLowerCase();
+      const lastName = String(employee.lastName || '').toLowerCase();
+      const firstName = String(employee.firstName || '').toLowerCase();
+      const middleName = String(employee.middleName || '').toLowerCase();
+      const branch = String(employee.branchAddress || employee.branchName || '').toLowerCase();
 
       const fullName = `${firstName} ${middleName} ${lastName}`;
 
-      const matchesSearch =
-        employeeId.includes(search) ||
-        fullName.includes(search) ||
-        firstName.includes(search) ||
-        middleName.includes(search) ||
-        lastName.includes(search) ||
-        branch.includes(search);
+      const matchesSearch = employeeId.includes(search) || fullName.includes(search) || firstName.includes(search) || middleName.includes(search) || lastName.includes(search) || branch.includes(search);
+      const matchesRole = roleFilter === 'all' || role === roleFilter.toLowerCase();
 
-      const matchesRole =
-        roleFilter === 'all' || role === roleFilter.toLowerCase();
+      const createdDate = employee.createdAt || employee.created_at || employee.dateCreated;
+      const dateValue = createdDate ? new Date(createdDate).toISOString().slice(0, 10) : '';
 
-      return matchesSearch && matchesRole;
+      const matchesFromDate = !fromDate || (dateValue && dateValue >= fromDate);
+      const matchesToDate = !toDate || (dateValue && dateValue <= toDate);
+
+      return matchesSearch && matchesRole && matchesFromDate && matchesToDate;
     });
-  }, [employees, searchValue, roleFilter]);
+  }, [employees, searchValue, roleFilter, fromDate, toDate]);
 
-  const totalPages = Math.ceil(filteredEmployees.length / rowsPerPage);
+  const sortedEmployees = useMemo(() => {
+    return [...filteredEmployees].sort((a, b) => {
+      const nameA = `${a.lastName || ''} ${a.firstName || ''}`.toLowerCase();
+      const nameB = `${b.lastName || ''} ${b.firstName || ''}`.toLowerCase();
+
+      const dateA = new Date(a.createdAt || a.created_at || a.dateCreated || 0).getTime();
+      const dateB = new Date(b.createdAt || b.created_at || b.dateCreated || 0).getTime();
+
+      switch (sortBy) {
+        case 'oldest':
+          return dateA - dateB;
+        case 'lastNameAsc':
+          return nameA.localeCompare(nameB);
+        case 'lastNameDesc':
+          return nameB.localeCompare(nameA);
+        case 'firstNameAsc':
+          return String(a.firstName || '').localeCompare(String(b.firstName || ''));
+        case 'firstNameDesc':
+          return String(b.firstName || '').localeCompare(String(a.firstName || ''));
+        case 'ageAsc':
+          return Number(a.age || 0) - Number(b.age || 0);
+        case 'ageDesc':
+          return Number(b.age || 0) - Number(a.age || 0);
+        default:
+          return dateB - dateA;
+      }
+    });
+  }, [filteredEmployees, sortBy]);
+
+  const totalPages = Math.ceil(sortedEmployees.length / rowsPerPage);
 
   const paginatedEmployees = useMemo(() => {
     const start = (currentPage - 1) * rowsPerPage;
-    const end = start + rowsPerPage;
-
-    return filteredEmployees.slice(start, end);
-  }, [filteredEmployees, currentPage]);
+    return sortedEmployees.slice(start, start + rowsPerPage);
+  }, [sortedEmployees, currentPage]);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchValue, roleFilter]);
+  }, [searchValue, roleFilter, fromDate, toDate, sortBy]);
 
   function openLogoutModal() {
     setShowLogoutModal(true);
@@ -619,34 +641,100 @@ export default function AdminEmployees() {
   }
 
   function exportEmployeesToCSV() {
-    if (filteredEmployees.length === 0) {
+    if (sortedEmployees.length === 0) {
       setShowExportModal(true);
       return;
     }
 
+    const exportedDate = new Date().toLocaleString('en-PH');
+
     const headers = [
       'Employee ID',
       'Clinic Position',
-      'Last Name',
       'First Name',
       'Middle Name',
-      'Branch',
+      'Last Name',
+      'Preferred Nickname',
+      'Suffix',
+      'Birthday',
       'Age',
       'Gender',
+      'Civil Status',
+      'Religion',
+      'Nationality',
+      'Home Address',
+      'Contact Number',
+      'Email Address',
+      'Position',
+      'Medical Degree',
+      'Medical License Number',
+      'Specialization',
+      'Years of Experience',
+      'Skills',
+      'Assigned Dentist',
+      'Branch',
+      'Department',
+      'Start Date',
+      'Employment Type',
+      'Shift Type',
+      'Work Days',
+      'Work Start Time',
+      'Work End Time',
+      'Status',
+      'Access Role',
+      'Branch Schedule',
+      'Date Created',
     ];
 
-    const rows = filteredEmployees.map((employee) => [
+    const rows = sortedEmployees.map((employee) => [
       employee.id,
       employee.role,
-      employee.lastName,
       employee.firstName,
       employee.middleName,
-      employee.branchAddress || employee.branchName || '-',
+      employee.lastName,
+      employee.nickname,
+      employee.suffix,
+      employee.birthday,
       employee.age,
       employee.gender,
+      employee.civilStatus,
+      employee.religion,
+      employee.nationality,
+      employee.homeAddress,
+      employee.contactNumber,
+      employee.email,
+      employee.position,
+      employee.medicalDegree,
+      employee.licenseNumber,
+      employee.specialization || employee.workDepartment,
+      employee.yearsExperience,
+      employee.skills,
+      employee.assignedDentist,
+      employee.branchAddress || employee.branchName,
+      employee.workDepartment,
+      employee.startDate,
+      employee.employmentType,
+      employee.shiftType,
+      Array.isArray(employee.workDays) ? employee.workDays.join(', ') : employee.workDays,
+      employee.workStartTime,
+      employee.workEndTime,
+      employee.status,
+      employee.accessRole,
+      formatScheduleEntries(employee.scheduleEntries).join('; '),
+      formatEmployeeDate(employee.createdAt || employee.created_at || employee.dateCreated),
     ]);
 
-    const csvContent = [headers, ...rows]
+    const metadata = [
+      [],
+      ['Exported By', adminName],
+      ['Export Date', exportedDate],
+      ['Selected Role', roleFilter === 'all' ? 'All Roles' : roleFilter],
+      ['From Date', fromDate || 'All Dates'],
+      ['To Date', toDate || 'All Dates'],
+      ['Total Records', sortedEmployees.length],
+    ];
+
+    const csvContent = [headers, ...rows, ...metadata]
       .map((row) => row.map(formatCSVValue).join(','))
       .join('\n');
 
@@ -665,6 +753,20 @@ export default function AdminEmployees() {
     document.body.removeChild(link);
 
     URL.revokeObjectURL(url);
+  }
+
+  function formatEmployeeDate(value) {
+    if (!value) return 'N/A';
+
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) return 'N/A';
+
+    return date.toLocaleDateString('en-PH', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+    });
   }
 
   async function exportEmployeeToPDF(employee) {
@@ -2793,27 +2895,43 @@ export default function AdminEmployees() {
           <section style={styles.filterCard}>
             <div style={styles.searchBox}>
               <i className="fi fi-rr-search" style={styles.searchIcon}></i>
-
-              <input
-                type="text"
-                placeholder="Search employee name or ID"
-                value={searchValue}
-                onChange={(event) => setSearchValue(event.target.value)}
-                style={styles.searchInput}
-              />
+              <input type="text" placeholder="Search employee name or ID" value={searchValue} onChange={(event) => setSearchValue(event.target.value)} style={styles.searchInput} />
             </div>
 
-            <div style={styles.rightActions}>
-              <select
-                value={roleFilter}
-                onChange={(event) => setRoleFilter(event.target.value)}
-                style={styles.roleFilter}
-              >
-                <option value="all">All Roles</option>
-                <option value="Dentist">Dentist</option>
-                <option value="Dental Assistant">Dental Assistant</option>
-                <option value="Receptionist">Receptionist</option>
-              </select>
+            <div style={{ ...styles.rightActions, alignItems: 'flex-end', flexWrap: 'wrap', gap: 12 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                <label style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>From Date</label>
+                <input type="date" value={fromDate} max={toDate || undefined} onChange={(event) => setFromDate(event.target.value)} style={styles.roleFilter} />
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                <label style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>To Date</label>
+                <input type="date" value={toDate} min={fromDate || undefined} onChange={(event) => setToDate(event.target.value)} style={styles.roleFilter} />
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                <label style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>Role</label>
+                <select value={roleFilter} onChange={(event) => setRoleFilter(event.target.value)} style={styles.roleFilter}>
+                  <option value="all">All Roles</option>
+                  <option value="Dentist">Dentist</option>
+                  <option value="Dental Assistant">Dental Assistant</option>
+                  <option value="Receptionist">Receptionist</option>
+                </select>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                <label style={{ fontSize: 12, color: '#64748b', fontWeight: 600 }}>Sort By</label>
+                <select value={sortBy} onChange={(event) => setSortBy(event.target.value)} style={styles.roleFilter}>
+                  <option value="newest">Newest First</option>
+                  <option value="oldest">Oldest First</option>
+                  <option value="lastNameAsc">Last Name (A-Z)</option>
+                  <option value="lastNameDesc">Last Name (Z-A)</option>
+                  <option value="firstNameAsc">First Name (A-Z)</option>
+                  <option value="firstNameDesc">First Name (Z-A)</option>
+                  <option value="ageAsc">Youngest to Oldest</option>
+                  <option value="ageDesc">Oldest to Youngest</option>
+                </select>
+              </div>
 
               <Link to="/adminEmployeeForm" style={styles.addEmployeeBtn}>
                 <i className="fi fi-rr-plus" style={styles.addEmployeeIcon}></i>
@@ -2824,13 +2942,12 @@ export default function AdminEmployees() {
 
           <section style={styles.tableCard}>
             <div style={styles.tableHeader}>
-              <h3 style={styles.tableTitle}>Employee List</h3>
+              <div>
+                <h3 style={styles.tableTitle}>Employee List</h3>
+                <p style={{ fontSize: 12, color: '#64748b', margin: '5px 0 0', fontWeight: 500 }}>Total Employees: {filteredEmployees.length}</p>
+              </div>
 
-              <button
-                type="button"
-                style={styles.exportBtn}
-                onClick={exportEmployeesToCSV}
-              >
+              <button type="button" style={styles.exportBtn} onClick={exportEmployeesToCSV}>
                 <i className="fi fi-rr-file-csv" style={styles.exportIcon}></i>
                 CSV
               </button>
@@ -2849,6 +2966,7 @@ export default function AdminEmployees() {
                     <th style={styles.tableHead}>Branch</th>
                     <th style={styles.tableHead}>Age</th>
                     <th style={styles.tableHead}>Gender</th>
+                    <th style={styles.tableHead}>Date Created</th>
                     <th style={styles.tableHead}>Action</th>
                   </tr>
                 </thead>
@@ -2871,11 +2989,10 @@ export default function AdminEmployees() {
                         <td style={styles.tableCell}>{employee.lastName}</td>
                         <td style={styles.tableCell}>{employee.firstName}</td>
                         <td style={styles.tableCell}>{employee.middleName}</td>
-                        <td style={styles.tableCell}>
-                          {employee.branchAddress || employee.branchName || '-'}
-                        </td>
+                        <td style={styles.tableCell}>{employee.branchAddress || employee.branchName || '-'}</td>
                         <td style={styles.tableCell}>{employee.age}</td>
                         <td style={styles.tableCell}>{employee.gender}</td>
+                        <td style={styles.tableCell}>{formatEmployeeDate(employee.createdAt)}</td>
                         <td style={styles.tableCell}>
                           <div style={styles.actionGroup}>
                             <button
@@ -2920,9 +3037,7 @@ export default function AdminEmployees() {
               </button>
 
               <span style={styles.pageInfo}>
-                {filteredEmployees.length === 0
-                  ? 'Page 0 of 0'
-                  : `Page ${currentPage} of ${totalPages}`}
+                {sortedEmployees.length === 0 ? 'Page 0 of 0' : `Page ${currentPage} of ${totalPages}`}
               </span>
 
               <button
@@ -3525,40 +3640,28 @@ export default function AdminEmployees() {
             if (event.target === event.currentTarget) {
               setDocumentDeleteConfirm(null);
             }
-          }}
-        >
+          }}>
           <div style={styles.modalContent}>
             <div
               style={{
                 ...styles.modalIcon,
                 background: '#fee2e2',
                 color: '#dc2626',
-              }}
-            >
+              }}>
               <i className="fi fi-rr-trash" style={styles.modalIconText}></i>
             </div>
 
             <h2 style={styles.modalTitle}>Delete Document</h2>
             <p style={styles.modalText}>
-              {documentDeleteConfirm.type === 'new'
-                ? `Are you sure you want to remove ${documentDeleteConfirm.fileName} from the upload list?`
-                : `Are you sure you want to remove ${documentDeleteConfirm.fileName}? This will be applied when you save changes.`}
+              {documentDeleteConfirm.type === 'new' ? `Are you sure you want to remove ${documentDeleteConfirm.fileName} from the upload list?` : `Are you sure you want to remove ${documentDeleteConfirm.fileName}? This will be applied when you save changes.`}
             </p>
 
             <div style={styles.modalActions}>
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.cancelBtn }}
-                onClick={() => setDocumentDeleteConfirm(null)}
-              >
+              <button type="button" style={{ ...styles.modalButton, ...styles.cancelBtn }} onClick={() => setDocumentDeleteConfirm(null)}>
                 No
               </button>
 
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.logoutBtn }}
-                onClick={confirmRemoveEmployeeDocument}
-              >
+              <button type="button" style={{ ...styles.modalButton, ...styles.logoutBtn }} onClick={confirmRemoveEmployeeDocument}>
                 Yes
               </button>
             </div>
@@ -3573,16 +3676,14 @@ export default function AdminEmployees() {
             if (event.target === event.currentTarget) {
               setPhotoRemoveConfirm(false);
             }
-          }}
-        >
+          }}>
           <div style={styles.modalContent}>
             <div
               style={{
                 ...styles.modalIcon,
                 background: '#fee2e2',
                 color: '#dc2626',
-              }}
-            >
+              }}>
               <i className="fi fi-rr-trash" style={styles.modalIconText}></i>
             </div>
             <h2 style={styles.modalTitle}>Remove Photo</h2>
@@ -3590,18 +3691,10 @@ export default function AdminEmployees() {
               Are you sure you want to remove this employee profile photo?
             </p>
             <div style={styles.modalActions}>
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.cancelBtn }}
-                onClick={() => setPhotoRemoveConfirm(false)}
-              >
+              <button type="button" style={{ ...styles.modalButton, ...styles.cancelBtn }} onClick={() => setPhotoRemoveConfirm(false)}>
                 No
               </button>
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.logoutBtn }}
-                onClick={confirmRemoveEmployeePhoto}
-              >
+              <button type="button" style={{ ...styles.modalButton, ...styles.logoutBtn }} onClick={confirmRemoveEmployeePhoto}>
                 Yes
               </button>
             </div>
@@ -3612,32 +3705,15 @@ export default function AdminEmployees() {
       {showEditErrorModal && (
         <div style={styles.modal}>
           <div style={styles.modalContent}>
-            <div
-              style={{
-                ...styles.modalIcon,
-                background: '#fee2e2',
-                color: '#dc2626',
-              }}
-            >
-              <i
-                className="fi fi-rr-exclamation"
-                style={styles.modalIconText}
-              ></i>
+            <div style={{...styles.modalIcon, background: '#fee2e2', color: '#dc2626'}}>
+              <i className="fi fi-rr-exclamation" style={styles.modalIconText}></i>
             </div>
 
             <h2 style={styles.modalTitle}>Incomplete Form</h2>
             <p style={styles.modalText}>{editErrorMessage}</p>
 
             <div style={styles.modalActions}>
-              <button
-                type="button"
-                style={{
-                  ...styles.modalButton,
-                  background: '#dc2626',
-                  color: '#ffffff',
-                }}
-                onClick={() => setShowEditErrorModal(false)}
-              >
+              <button type="button" style={{...styles.modalButton, background: '#dc2626', color: '#ffffff'}} onClick={() => setShowEditErrorModal(false)}>
                 OK
               </button>
             </div>
@@ -3660,19 +3736,11 @@ export default function AdminEmployees() {
             <p style={styles.modalText}>Are you sure you want to log out?</p>
 
             <div style={styles.modalActions}>
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.cancelBtn }}
-                onClick={closeLogoutModal}
-              >
+              <button type="button" style={{ ...styles.modalButton, ...styles.cancelBtn }} onClick={closeLogoutModal}>
                 Cancel
               </button>
 
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.logoutBtn }}
-                onClick={handleLogout}
-              >
+              <button type="button" style={{ ...styles.modalButton, ...styles.logoutBtn }} nClick={handleLogout}>
                 Logout
               </button>
             </div>
@@ -3681,10 +3749,7 @@ export default function AdminEmployees() {
       )}
 
       {showExportModal && (
-        <div
-          style={styles.exportModalOverlay}
-          onClick={handleExportModalOverlayClick}
-        >
+        <div style={styles.exportModalOverlay} onClick={handleExportModalOverlayClick}>
           <div style={styles.exportModalContent}>
             <h2 style={styles.exportModalTitle}>No Employee Records</h2>
 
@@ -3694,11 +3759,7 @@ export default function AdminEmployees() {
               No employee records available to export.
             </p>
 
-            <button
-              type="button"
-              style={styles.exportModalButton}
-              onClick={() => setShowExportModal(false)}
-            >
+            <button type="button" style={styles.exportModalButton} onClick={() => setShowExportModal(false)}>
               Okay
             </button>
           </div>
@@ -3708,36 +3769,32 @@ export default function AdminEmployees() {
   );
 }
 
-function EmployeeAvatar({ employee, styles, size = 'small' }) {
-  const photoUrl = employeeFileUrl(employee?.profilePhotoUrl);
-  const isLarge = size === 'large';
+  function EmployeeAvatar({ employee, styles, size = 'small' }) {
+    const photoUrl = employeeFileUrl(employee?.profilePhotoUrl);
+    const isLarge = size === 'large';
 
-  return (
-    <div style={isLarge ? styles.employeePhotoLarge : styles.employeePhotoSmall}>
-      {photoUrl ? (
-        <img
-          src={photoUrl}
-          alt=""
-          style={isLarge ? styles.employeePhotoLargeImg : styles.employeePhotoSmallImg}
-        />
-      ) : (
-        <i className="fi fi-rr-user" style={isLarge ? styles.employeePhotoLargeIcon : styles.employeePhotoSmallIcon}></i>
-      )}
-    </div>
-  );
-}
+    return (
+      <div style={isLarge ? styles.employeePhotoLarge : styles.employeePhotoSmall}>
+        {photoUrl ? (
+          <img src={photoUrl} alt="" style={isLarge ? styles.employeePhotoLargeImg : styles.employeePhotoSmallImg} />
+        ) : (
+          <i className="fi fi-rr-user" style={isLarge ? styles.employeePhotoLargeIcon : styles.employeePhotoSmallIcon}></i>
+        )}
+      </div>
+    );
+  }
 
-function EmployeeDocumentsList({
-  employee,
-  styles,
-  isEditing = false,
-  newDocuments = [],
-  removedDocumentIds = [],
-  inputRef,
-  onAddFiles,
-  onRemoveExisting,
-  onRemoveNew,
-}) {
+  function EmployeeDocumentsList({
+    employee,
+    styles,
+    isEditing = false,
+    newDocuments = [],
+    removedDocumentIds = [],
+    inputRef,
+    onAddFiles,
+    onRemoveExisting,
+    onRemoveNew,
+  }) {
   const removedIds = new Set(removedDocumentIds);
   const documents = (employee?.supportingDocuments || []).filter((document) =>
     !removedIds.has(document.id)
@@ -3755,19 +3812,11 @@ function EmployeeDocumentsList({
           onDrop={(event) => {
             event.preventDefault();
             onAddFiles(event.dataTransfer.files);
-          }}
-        >
+          }}>
           <i className="fi fi-rr-upload" style={styles.employeeDocumentUploadIcon}></i>
           <strong>Drop files here or click to upload</strong>
           <span>PDF, JPG, PNG up to 5MB each</span>
-          <input
-            ref={inputRef}
-            type="file"
-            multiple
-            accept="application/pdf,image/jpeg,image/png"
-            style={{ display: 'none' }}
-            onChange={(event) => onAddFiles(event.target.files)}
-          />
+          <input ref={inputRef} type="file" multiple accept="application/pdf,image/jpeg,image/png" style={{ display: 'none' }} onChange={(event) => onAddFiles(event.target.files)} />
         </div>
       )}
 
@@ -3776,33 +3825,22 @@ function EmployeeDocumentsList({
       ) : (
         <div style={styles.employeeDocumentsList}>
           {documents.map((document) => (
-            <div
-              key={document.id || document.file_url}
-              style={styles.employeeDocumentItem}
-            >
-              <a
-                href={employeeFileUrl(document.file_url)}
-                target="_blank"
-                rel="noreferrer"
-                style={styles.employeeDocumentLink}
-              >
+            <div key={document.id || document.file_url} style={styles.employeeDocumentItem}>
+              <a href={employeeFileUrl(document.file_url)} target="_blank" rel="noreferrer" style={styles.employeeDocumentLink}>
                 <i className="fi fi-rr-document" style={styles.employeeDocumentIcon}></i>
               </a>
               <span style={styles.employeeDocumentInfo}>
                 <strong style={styles.employeeDocumentName}>
                   {document.file_name || 'Document'}
                 </strong>
+
                 <span style={styles.employeeDocumentMeta}>
                   {formatEmployeeFileSize(document.file_size)}
                 </span>
               </span>
+
               {isEditing && (
-                <button
-                  type="button"
-                  style={styles.employeeDocumentDeleteBtn}
-                  onClick={() => onRemoveExisting(document)}
-                  title="Remove document"
-                >
+                <button type="button" style={styles.employeeDocumentDeleteBtn} onClick={() => onRemoveExisting(document)} title="Remove document">
                   <i className="fi fi-rr-trash"></i>
                 </button>
               )}
@@ -3819,12 +3857,7 @@ function EmployeeDocumentsList({
                 </span>
               </span>
               {isEditing && (
-                <button
-                  type="button"
-                  style={styles.employeeDocumentDeleteBtn}
-                  onClick={() => onRemoveNew(file, index)}
-                  title="Remove document"
-                >
+                <button type="button" style={styles.employeeDocumentDeleteBtn} onClick={() => onRemoveNew(file, index)} title="Remove document">
                   <i className="fi fi-rr-trash"></i>
                 </button>
               )}
@@ -3872,13 +3905,7 @@ function employeeToStaffPayload(employee, options = {}) {
   const includeScheduleEntries = Boolean(options.includeScheduleEntries);
   const payload = {
     branchId: employee.branchId,
-    branchIds: employee.role === 'Dentist'
-      ? [
-          employee.branchId,
-          ...normalizeBranchIdArray(employee.additionalBranchIds),
-          ...normalizeBranchIdArray(employee.branchIds),
-        ]
-      : [employee.branchId].filter(Boolean),
+    branchIds: employee.role === 'Dentist' ? [employee.branchId, ...normalizeBranchIdArray(employee.additionalBranchIds), ...normalizeBranchIdArray(employee.branchIds)] : [employee.branchId].filter(Boolean),
     firstName: employee.firstName,
     middleName: employee.middleName,
     lastName: employee.lastName,
@@ -3895,9 +3922,7 @@ function employeeToStaffPayload(employee, options = {}) {
     email: employee.email,
     position: employee.position,
     specialization: employee.specialization,
-    specializations: employee.role === 'Dentist'
-      ? parseSpecializations(employee.specializations || employee.workDepartment || employee.specialization)
-      : [],
+    specializations: employee.role === 'Dentist' ? parseSpecializations(employee.specializations || employee.workDepartment || employee.specialization) : [],
     workDepartment: employee.workDepartment,
     medicalDegree: employee.medicalDegree,
     licenseNumber: employee.licenseNumber,
@@ -3914,11 +3939,7 @@ function employeeToStaffPayload(employee, options = {}) {
 
   const scheduleEntries = normalizeScheduleEntries(employee?.scheduleEntries);
 
-  if (
-    includeScheduleEntries &&
-    employee?.role === 'Dentist' &&
-    scheduleEntries.length > 0
-  ) {
+  if ( includeScheduleEntries && employee?.role === 'Dentist' && scheduleEntries.length > 0 ) {
     payload.schedule_entries = scheduleEntries;
   }
 
