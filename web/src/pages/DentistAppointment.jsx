@@ -234,8 +234,8 @@ export default function DentistAppointment() {
   }, [appointments, selectedDate, selectedMonth, selectedYear]);
 
   const upcomingAppointments = useMemo(() => {
-    const now = Date.now();
-    const gracePeriod = 15 * 60 * 1000;
+    const todayDate = new Date();
+    todayDate.setHours(0, 0, 0, 0);
 
     const selectedWeekDates = selectedUpcomingWeek === 'all'
       ? null
@@ -243,16 +243,15 @@ export default function DentistAppointment() {
 
     return appointments.filter((appointment) => {
       const cleanStatus = normalizeAppointmentStatus(appointment.rawStatus);
-      const appointmentTime = new Date(appointment.startTime).getTime();
-
+      const appointmentDate = new Date(`${appointment.date}T00:00:00`);
       const matchesMonth = appointment.month === selectedMonth && appointment.year === selectedYear;
       const matchesWeek = !selectedWeekDates || selectedWeekDates.includes(appointment.date);
-      const isActiveAppointment = cleanStatus === 'scheduled' || cleanStatus === 'rescheduled' || cleanStatus === 'arrived';
+      const isActiveAppointment = ['scheduled', 'rescheduled', 'arrived'].includes(cleanStatus);
 
-      if (!matchesMonth || !matchesWeek || Number.isNaN(appointmentTime)) return false;
-      if (cleanStatus === 'arrived') return true;
-
-      return isActiveAppointment && appointmentTime > now - gracePeriod;
+      return matchesMonth &&
+        matchesWeek &&
+        isActiveAppointment &&
+        appointmentDate >= todayDate;
     });
   }, [appointments, selectedMonth, selectedYear, selectedUpcomingWeek, calendarDays]);
 

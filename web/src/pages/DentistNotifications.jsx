@@ -270,37 +270,28 @@ export default function DentistNotifications() {
             <i className="fi fi-rr-chart-histogram" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Dashboard</span>
           </Link>
-
+          
           <Link to="/dentistAppointment" style={styles.menuItem}>
-            <i
-              className="fi fi-rr-calendar-clock"
-              style={styles.menuItemIcon}
-            ></i>
+            <i className="fi fi-rr-calendar-clock" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Appointment</span>
           </Link>
-
+          
           <Link to="/dentistRecords" style={styles.menuItem}>
-            <i
-              className="fi fi-rr-clipboard-user"
-              style={styles.menuItemIcon}
-            ></i>
+            <i className="fi fi-rr-clipboard-user" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Patient Records</span>
           </Link>
-
+          
           <Link to="/dentistProfile" style={styles.menuItem}>
             <i className="fi fi-rr-id-badge" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>View Profile</span>
           </Link>
-
+          
           <Link to="/dentistSchedule" style={styles.menuItem}>
             <i className="fi fi-rr-calendar" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>My Schedule</span>
           </Link>
-
-          <Link
-            to="/dentistNotif"
-            style={{ ...styles.menuItem, ...styles.menuItemActive }}
-          >
+          
+          <Link to="/dentistNotif" style={{ ...styles.menuItem, ...styles.menuItemActive }}>
             <i className="fi fi-rr-bell" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Notifications</span>
             <NotificationUnreadBadge count={notificationCount} />
@@ -308,15 +299,8 @@ export default function DentistNotifications() {
         </nav>
 
         <div style={styles.logoutSection}>
-          <button
-            type="button"
-            style={{ ...styles.menuItem, ...styles.logoutItem, width: '100%' }}
-            onClick={openLogoutModal}
-          >
-            <i
-              className="fi fi-rr-sign-out-alt"
-              style={styles.menuItemIcon}
-            ></i>
+          <button type="button" style={{ ...styles.menuItem, ...styles.logoutItem, width: '100%' }} onClick={openLogoutModal}>
+            <i className="fi fi-rr-sign-out-alt" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Logout</span>
           </button>
         </div>

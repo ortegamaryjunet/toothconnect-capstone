@@ -231,62 +231,123 @@ export default function DentistRecords() {
     setToDate(value);
   }
 
-  function exportPatientsToCSV() {
+  async function exportPatientsToPDF() {
     if (filteredPatients.length === 0) {
       setShowExportModal(true);
       return;
     }
 
-    const headers = [
-      'Patient No',
-      'Full Name',
-      'Contact',
-      'Email',
-      'Last Visit',
-      'Visits',
+    const { jsPDF, autoTable } = await loadPdfTools();
+    const doc = new jsPDF('p', 'mm', 'a4');
+    const pageWidth = doc.internal.pageSize.getWidth();
+    const pageHeight = doc.internal.pageSize.getHeight();
+    const generatedDate = new Date().toLocaleString('en-PH');
+    const exportedBy = user?.name || user?.fullName || user?.email || 'Dentist';
+    const sortLabels = {
+      'most-recent': 'Most Recent',
+      oldest: 'Oldest Visit',
+      'a-z': 'Name A-Z',
+      'z-a': 'Name Z-A',
+      'most-visits': 'Most Visits',
+      'fewest-visits': 'Fewest Visits',
+    };
+
+    let logoDataUrl = '';
+    try {
+      const logoPath = localStorage.getItem('clinic_logo_path') || clinicLogo;
+      logoDataUrl = await imageUrlToPngDataUrl(logoPath);
+    } catch (_err) {
+      logoDataUrl = '';
+    }
+
+    function drawHeader() {
+      // Clean white header without a colored background.
+      if (logoDataUrl) {
+        try {
+          doc.addImage(logoDataUrl, 'PNG', 14, 5, 19, 19, undefined, 'FAST');
+        } catch (_err) {
+          // Keep the report header readable if the clinic logo cannot be embedded.
+        }
+      }
+
+      doc.setTextColor(59, 21, 37);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(15);
+      doc.text('Smile Empress Dental Hub', 38, 13);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9);
+      doc.text('Dentist Patient Records Report', 38, 21);
+      doc.setFontSize(8);
+      doc.text('ToothConnect', pageWidth - 14, 13, { align: 'right' });
+    }
+
+    function drawFooter() {
+      doc.setDrawColor(212, 175, 55);
+      doc.setLineWidth(0.3);
+      doc.line(14, pageHeight - 14, pageWidth - 14, pageHeight - 14);
+      doc.setTextColor(145, 103, 119);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.text(`Exported by: ${exportedBy}`, 14, pageHeight - 8);
+      doc.text(`Page ${doc.internal.getCurrentPageInfo().pageNumber}`, pageWidth - 14, pageHeight - 8, { align: 'right' });
+    }
+
+    drawHeader();
+
+    doc.setTextColor(59, 21, 37);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(13);
+    doc.text('Export Summary', 14, 43);
+
+    const summaryRows = [
+      ['Exported By', exportedBy],
+      ['Generated Date', generatedDate],
+      ['Date Range', `${fromDate || 'All dates'} to ${toDate || 'All dates'}`],
+      ['Search Filter', searchValue.trim() || 'All patients'],
+      ['Sort By', sortLabels[nameFilter] || 'Most Recent'],
+      ['Total Records', String(filteredPatients.length)],
     ];
 
-    const rows = filteredPatients.map((patient) => [
-      formatPatientNo(patient.id),
-      patient.name,
-      patient.contactNumber || 'N/A',
-      patient.email || 'N/A',
-      patient.lastVisit ? patient.lastVisit.slice(0, 10) : 'N/A',
-      patient.totalAppointments,
-    ]);
-
-    const csv = [];
-    csv.push(['Smile Empress Dental Hub']);
-    csv.push(['Dentist Patient Records']);
-    csv.push(['Generated Date', new Date().toLocaleString('en-PH')]);
-    csv.push(['Dentist', user?.name || 'Dentist']);
-    csv.push([
-      'Date Range',
-      `${fromDate || 'All'} to ${toDate || 'All'}`,
-    ]);
-    csv.push([]);
-    csv.push(headers);
-    rows.forEach((row) => csv.push(row));
-
-    const csvContent =
-      '\uFEFF' +
-      csv.map((row) => row.map(formatCSVValue).join(',')).join('\n');
-
-    const blob = new Blob([csvContent], {
-      type: 'text/csv;charset=utf-8;',
+    autoTable(doc, {
+      startY: 48,
+      head: [['Filter / Details', 'Value']],
+      body: summaryRows,
+      theme: 'grid',
+      margin: { left: 14, right: 14, bottom: 20 },
+      styles: { font: 'helvetica', fontSize: 8, cellPadding: 2.5, textColor: [59, 21, 37], lineColor: [230, 207, 140] },
+      headStyles: { fillColor: [169, 128, 34], textColor: [255, 255, 255], fontStyle: 'bold' },
+      columnStyles: { 0: { cellWidth: 48, fontStyle: 'bold' } },
     });
 
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
+    const patientRows = filteredPatients.map((patient) => [
+      formatPatientNo(patient.id),
+      patient.name || 'N/A',
+      patient.contactNumber || 'N/A',
+      patient.email || 'N/A',
+      patient.lastVisit ? String(patient.lastVisit).slice(0, 10) : 'N/A',
+      String(patient.totalAppointments ?? 0),
+    ]);
 
-    link.href = url;
-    link.download = 'dentist_patient_records.csv';
+    autoTable(doc, {
+      startY: doc.lastAutoTable.finalY + 8,
+      head: [['Patient No', 'Full Name', 'Contact', 'Email', 'Last Visit', 'Visits']],
+      body: patientRows,
+      theme: 'grid',
+      margin: { left: 14, right: 14, top: 38, bottom: 20 },
+      styles: { font: 'helvetica', fontSize: 7.5, cellPadding: 2.5, overflow: 'linebreak', textColor: [59, 21, 37], lineColor: [230, 207, 140] },
+      headStyles: { fillColor: [169, 128, 34], textColor: [255, 255, 255], fontStyle: 'bold' },
+      alternateRowStyles: { fillColor: [255, 252, 240] },
+      columnStyles: { 0: { cellWidth: 22 }, 1: { cellWidth: 39 }, 2: { cellWidth: 29 }, 3: { cellWidth: 48 }, 4: { cellWidth: 27 }, 5: { cellWidth: 16 } },
+      didDrawPage: () => drawHeader(),
+    });
 
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    const totalPages = doc.internal.getNumberOfPages();
+    for (let page = 1; page <= totalPages; page += 1) {
+      doc.setPage(page);
+      drawFooter();
+    }
 
-    URL.revokeObjectURL(url);
+    doc.save('dentist_patient_records.pdf');
   }
 
   async function exportPatientToPDF(patient) {
@@ -334,31 +395,21 @@ export default function DentistRecords() {
 
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(11);
-      doc.text('ToothConnect', pageWidth - 14, 12, {
-        align: 'right',
-      });
+      doc.text('ToothConnect', pageWidth - 14, 12, { align: 'right' });
 
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8);
-      doc.text(`Generated: ${generatedDate}`, pageWidth - 14, 20, {
-        align: 'right',
-      });
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.text(`Generated: ${generatedDate}`, pageWidth - 14, 20, { align: 'right' });
     }
 
     function drawFooter() {
       doc.setDrawColor(212, 175, 55);
       doc.setLineWidth(0.3);
       doc.line(14, pageHeight - 15, pageWidth - 14, pageHeight - 15);
-
       doc.setTextColor(100, 116, 139);
       doc.setFontSize(8);
       doc.text('Generated by ToothConnect', 14, pageHeight - 9);
-      doc.text(
-        `Page ${doc.internal.getCurrentPageInfo().pageNumber}`,
-        pageWidth - 14,
-        pageHeight - 9,
-        { align: 'right' }
-      );
+      doc.text(`Page ${doc.internal.getCurrentPageInfo().pageNumber}`, pageWidth - 14, pageHeight - 9, { align: 'right' });
     }
 
     function drawSectionTitle(title, yPosition) {
@@ -454,9 +505,7 @@ export default function DentistRecords() {
 
       const imageItems = attachmentItems.filter((item) => item.dataUrl);
       const textItems = attachmentItems.filter((item) => item.isTextOnly);
-      const rows = imageItems.length
-        ? imageItems
-        : [{ label: textItems.map((item) => item.label).join('\n') || 'No attachments uploaded', isTextOnly: true }];
+      const rows = imageItems.length ? imageItems : [{ label: textItems.map((item) => item.label).join('\n') || 'No attachments uploaded', isTextOnly: true }];
 
       function drawAttachmentTableHeader() {
         doc.setFillColor(212, 175, 55);
@@ -543,21 +592,8 @@ export default function DentistRecords() {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9);
     doc.setTextColor(139, 101, 8);
-    doc.text(
-      `Last Visit: ${
-        patient.lastVisit ? patient.lastVisit.slice(0, 10) : 'N/A'
-      }`,
-      pageWidth - 20,
-      58,
-      { align: 'right' }
-    );
-
-    doc.text(
-      `Visits: ${safeValue(patient.totalAppointments)}`,
-      pageWidth - 20,
-      64,
-      { align: 'right' }
-    );
+    doc.text(`Last Visit: ${patient.lastVisit ? patient.lastVisit.slice(0, 10) : 'N/A'}`, pageWidth - 20, 58, { align: 'right' });
+    doc.text(`Visits: ${safeValue(patient.totalAppointments)}`, pageWidth - 20, 64, { align: 'right' });
 
     let nextY = 76;
 
@@ -568,10 +604,7 @@ export default function DentistRecords() {
         ['Full Name', safeValue(patient.name)],
         ['Contact', safeValue(patient.contactNumber)],
         ['Email', safeValue(patient.email)],
-        [
-          'Last Visit',
-          patient.lastVisit ? patient.lastVisit.slice(0, 10) : 'N/A',
-        ],
+        ['Last Visit', patient.lastVisit ? patient.lastVisit.slice(0, 10) : 'N/A'],
         ['Visits', safeValue(patient.totalAppointments)],
       ],
       nextY
@@ -590,10 +623,7 @@ export default function DentistRecords() {
         ['Birthday', safeValue(patient.birthday)],
         ['Address', safeValue(patient.address)],
         ['Account Status', safeValue(patient.status)],
-        [
-          'Last Visit',
-          patient.lastVisit ? patient.lastVisit.slice(0, 10) : 'N/A',
-        ],
+        ['Last Visit', patient.lastVisit ? patient.lastVisit.slice(0, 10) : 'N/A'],
         ['Total Visits', safeValue(patient.totalAppointments)],
       ],
       nextY
@@ -644,42 +674,30 @@ export default function DentistRecords() {
 
         <nav style={styles.menu}>
           <Link to="/dentist" style={styles.menuItem}>
-            <i
-              className="fi fi-rr-chart-histogram"
-              style={styles.menuItemIcon}
-            ></i>
+            <i className="fi fi-rr-chart-histogram" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Dashboard</span>
           </Link>
-
+          
           <Link to="/dentistAppointment" style={styles.menuItem}>
-            <i
-              className="fi fi-rr-calendar-clock"
-              style={styles.menuItemIcon}
-            ></i>
+            <i className="fi fi-rr-calendar-clock" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Appointment</span>
           </Link>
-
-          <Link
-            to="/dentistRecords"
-            style={{ ...styles.menuItem, ...styles.menuItemActive }}
-          >
-            <i
-              className="fi fi-rr-clipboard-user"
-              style={styles.menuItemIcon}
-            ></i>
+          
+          <Link to="/dentistRecords" style={{ ...styles.menuItem, ...styles.menuItemActive }}>
+            <i className="fi fi-rr-clipboard-user" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Patient Records</span>
           </Link>
-
+          
           <Link to="/dentistProfile" style={styles.menuItem}>
             <i className="fi fi-rr-id-badge" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>View Profile</span>
           </Link>
-
+          
           <Link to="/dentistSchedule" style={styles.menuItem}>
             <i className="fi fi-rr-calendar" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>My Schedule</span>
           </Link>
-
+          
           <Link to="/dentistNotif" style={styles.menuItem}>
             <i className="fi fi-rr-bell" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Notifications</span>
@@ -688,15 +706,8 @@ export default function DentistRecords() {
         </nav>
 
         <div style={styles.logoutSection}>
-          <button
-            type="button"
-            style={{ ...styles.menuItem, ...styles.logoutItem, width: '100%' }}
-            onClick={openLogoutModal}
-          >
-            <i
-              className="fi fi-rr-sign-out-alt"
-              style={styles.menuItemIcon}
-            ></i>
+          <button type="button" style={{ ...styles.menuItem, ...styles.logoutItem, width: '100%' }} onClick={openLogoutModal}>
+            <i className="fi fi-rr-sign-out-alt" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Logout</span>
           </button>
         </div>
@@ -705,11 +716,7 @@ export default function DentistRecords() {
       <div style={styles.mainContainer}>
         <header style={styles.topHeader}>
           <div style={styles.headerActions}>
-            <DentistProfileMenu
-              styles={styles}
-              dentistName={user?.name || 'Dentist'}
-              specialization="Dentist"
-            />
+            <DentistProfileMenu styles={styles} dentistName={user?.name || 'Dentist'} specialization="Dentist" />
           </div>
         </header>
 
@@ -717,22 +724,12 @@ export default function DentistRecords() {
           <section style={styles.heroCard}>
             <div>
               <span style={styles.heroBadge}>Patient Records</span>
-
-              <h2 style={styles.heroTitle}>
-                Review your patients and track their treatment progress
-              </h2>
-
-              <p style={styles.heroText}>
-                Search, filter, and view patient visit details assigned to your
-                care.
-              </p>
+              <h2 style={styles.heroTitle}>Review your patients and track their treatment progress</h2>
+              <p style={styles.heroText}>Search, filter, and view patient visit details assigned to your care.</p>
             </div>
 
             <div style={styles.heroIcon}>
-              <i
-                className="fi fi-rr-clipboard-user"
-                style={styles.heroIconText}
-              ></i>
+              <i className="fi fi-rr-clipboard-user" style={styles.heroIconText}></i>
             </div>
           </section>
 
@@ -775,9 +772,9 @@ export default function DentistRecords() {
                 <h3 style={styles.tableTitle}>Patient List</h3>
               </div>
 
-              <button type="button" style={styles.exportCsvBtn} onClick={exportPatientsToCSV}>
-                <i className="fi fi-rr-file-csv"></i>
-                Export CSV
+              <button type="button" style={{ ...styles.exportCsvBtn, background: 'linear-gradient(135deg, #8f102f 0%, #c62845 55%, #e05262 100%)', color: '#ffffff', border: 'none', boxShadow: '0 4px 10px rgba(143, 16, 47, 0.22)' }} onClick={exportPatientsToPDF}>
+                <i className="fi fi-rr-file-pdf"></i>
+                Export PDF
               </button>
             </div>
 
@@ -797,64 +794,26 @@ export default function DentistRecords() {
 
                 <tbody>
                   {patientsLoading ? (
-                    <tr>
-                      <td colSpan="7" style={styles.emptyRow}>
-                        Loading patients...
-                      </td>
-                    </tr>
+                    <tr><td colSpan="7" style={styles.emptyRow}>Loading patients...</td></tr>
                   ) : patientsError ? (
-                    <tr>
-                      <td colSpan="7" style={styles.emptyRow}>
-                        {patientsError}
-                      </td>
-                    </tr>
+                    <tr><td colSpan="7" style={styles.emptyRow}>{patientsError}</td></tr>
                   ) : paginatedPatients.length === 0 ? (
-                    <tr>
-                      <td colSpan="7" style={styles.emptyRow}>
-                        No patient found.
-                      </td>
-                    </tr>
+                    <tr><td colSpan="7" style={styles.emptyRow}>No patient found.</td></tr>
                   ) : (
                     paginatedPatients.map((patient) => (
                       <tr key={patient.id} style={styles.tableRow}>
-                        <td style={styles.tableCell}>
-                          {formatPatientNo(patient.id)}
-                        </td>
-                        <td style={styles.tableCell}>{patient.name}</td>
-                        <td style={styles.tableCell}>
-                          {patient.contactNumber || '—'}
-                        </td>
-                        <td style={styles.tableCell}>
-                          {patient.email || '—'}
-                        </td>
-                        <td style={styles.tableCell}>
-                          {patient.lastVisit
-                            ? patient.lastVisit.slice(0, 10)
-                            : '—'}
-                        </td>
-                        <td style={styles.tableCell}>
-                          {patient.totalAppointments}
-                        </td>
+                      <td style={styles.tableCell}>{formatPatientNo(patient.id)}</td>
+                      <td style={styles.tableCell}>{patient.name}</td>
+                      <td style={styles.tableCell}>{patient.contactNumber || '—'}</td>
+                      <td style={styles.tableCell}>{patient.email || '—'}</td>
+                      <td style={styles.tableCell}>{patient.lastVisit ? patient.lastVisit.slice(0, 10) : '—'}</td>
+                      <td style={styles.tableCell}>{patient.totalAppointments}</td>
+
                         <td style={styles.tableCell}>
                           <div style={styles.actionGroup}>
-                            <Link
-                              to={`/dentistRecords/${patient.id}`}
-                              style={styles.viewBtn}
-                              title="View patient profile"
-                            >
-                              View
-                            </Link>
+                            <Link to={`/dentistRecords/${patient.id}`} style={styles.viewBtn} title="View patient profile">View</Link>
 
-                            <button
-                              type="button"
-                              style={styles.pdfBtn}
-                              title="Export patient as PDF"
-                              onClick={() => exportPatientToPDF(patient)}
-                            >
-                              <i
-                                className="fi fi-rr-file-pdf"
-                                style={styles.pdfBtnIcon}
-                              ></i>
+                            <button type="button" style={styles.pdfBtn} title="Export patient as PDF" onClick={() => exportPatientToPDF(patient)}><i className="fi fi-rr-file-pdf" style={styles.pdfBtnIcon}></i>
                               PDF
                             </button>
                           </div>
@@ -867,14 +826,7 @@ export default function DentistRecords() {
             </div>
 
             <div style={styles.pagination}>
-              <button
-                type="button"
-                onClick={prevPage}
-                disabled={currentPage === 1}
-                style={{ ...styles.pageBtn, ...styles.prevPageBtn,
-                  ...(currentPage === 1 ? styles.pageBtnDisabled : {}),
-                }}
-              >
+              <button type="button" onClick={prevPage} disabled={currentPage === 1} style={{ ...styles.pageBtn, ...styles.prevPageBtn, ...(currentPage === 1 ? styles.pageBtnDisabled : {}) }}>
                 Previous
               </button>
 
@@ -882,14 +834,7 @@ export default function DentistRecords() {
                 {filteredPatients.length === 0 ? 'Page 0 of 0' : `Page ${currentPage} of ${totalPages}`}
               </span>
 
-              <button
-                type="button"
-                onClick={nextPage}
-                disabled={currentPage >= totalPages}
-                style={{ ...styles.pageBtn, ...styles.nextPageBtn,
-                  ...(currentPage >= totalPages ? styles.pageBtnDisabled : {}),
-                }}
-              >
+              <button type="button" onClick={nextPage} disabled={currentPage >= totalPages} style={{ ...styles.pageBtn, ...styles.nextPageBtn, ...(currentPage >= totalPages ? styles.pageBtnDisabled : {}) }}>
                 Next
               </button>
             </div>
@@ -901,31 +846,15 @@ export default function DentistRecords() {
         <div style={styles.modal} onClick={handleModalOverlayClick}>
           <div style={styles.modalContent}>
             <div style={styles.modalIcon}>
-              <i
-                className="fi fi-rr-sign-out-alt"
-                style={styles.modalIconText}
-              ></i>
+              <i className="fi fi-rr-sign-out-alt" style={styles.modalIconText}></i>
             </div>
 
             <h2 style={styles.modalTitle}>Confirm Logout</h2>
             <p style={styles.modalText}>Are you sure you want to log out?</p>
 
             <div style={styles.modalActions}>
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.cancelBtn }}
-                onClick={closeLogoutModal}
-              >
-                Cancel
-              </button>
-
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.logoutBtn }}
-                onClick={handleLogout}
-              >
-                Logout
-              </button>
+              <button type="button" style={{ ...styles.modalButton, ...styles.cancelBtn }} onClick={closeLogoutModal}>Cancel</button>
+              <button type="button" style={{ ...styles.modalButton, ...styles.logoutBtn }} onClick={handleLogout}>Logout</button>
             </div>
           </div>
         </div>
