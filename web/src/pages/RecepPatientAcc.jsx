@@ -1,22 +1,14 @@
 import { Link } from 'react-router-dom';
 import { useEffect, useMemo, useState, useRef } from 'react';
-import {
-  getCountries,
-  getCountryCallingCode,
-  parsePhoneNumberFromString,
-} from 'libphonenumber-js';
-
+import { getCountries, getCountryCallingCode, parsePhoneNumberFromString } from 'libphonenumber-js';
 import { useAuth } from '../auth/AuthContext';
-import {
-  createStaffPatient,
-  listPatients,
-  updatePatientAccount,
-} from '../api/patients';
+import { createStaffPatient, listPatients, updatePatientAccount } from '../api/patients';
 import MessageUnreadBadge from '../components/MessageUnreadBadge';
 import NotificationUnreadBadge from '../components/NotificationUnreadBadge';
 import StaffHeaderAvatar from '../components/StaffHeaderAvatar';
 import createRecepPatientAccStyles from '../styles/RecepPatientAcc';
-
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
 import clinicLogo from '../assets/clinicLogo/clinic-logo.png';
 
 const rowsPerPage = 8;
@@ -64,6 +56,10 @@ export default function RecepPatientAcc() {
   const [searchText, setSearchText] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [currentPage, setCurrentPage] = useState(1);
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [dateDeactivatedFrom, setDateDeactivatedFrom] = useState('');
+  const [dateDeactivatedTo, setDateDeactivatedTo] = useState('');
 
   const [screenWidth, setScreenWidth] = useState(
     typeof window !== 'undefined' ? window.innerWidth : 1200
@@ -103,26 +99,23 @@ export default function RecepPatientAcc() {
     const searchValue = searchText.trim().toLowerCase();
 
     return patientAccounts.filter((account) => {
-      const searchData =
-        `${account.infoId} ${account.id} ${account.name} ${account.contactNumber}`.toLowerCase();
-
+      const searchData = `${account.infoId} ${account.id} ${account.name} ${account.contactNumber}`.toLowerCase();
       const rowStatus = account.status.toLowerCase();
+      const registeredDate = account.registered || '';
+      const deactivatedDate = account.deactivated || '';
 
       const matchesSearch = searchData.includes(searchValue);
+      const matchesStatus = statusFilter === 'all' || (statusFilter === 'active' && rowStatus === 'active') || (statusFilter === 'inactive' && rowStatus === 'inactive');
+      const matchesRegisteredFrom = !dateFrom || (registeredDate && registeredDate >= dateFrom);
+      const matchesRegisteredTo = !dateTo || (registeredDate && registeredDate <= dateTo);
+      const matchesDeactivatedFrom = !dateDeactivatedFrom || (deactivatedDate && deactivatedDate >= dateDeactivatedFrom);
+      const matchesDeactivatedTo = !dateDeactivatedTo || (deactivatedDate && deactivatedDate <= dateDeactivatedTo);
 
-      const matchesStatus =
-        statusFilter === 'all' ||
-        (statusFilter === 'active' && rowStatus === 'active') ||
-        (statusFilter === 'inactive' && rowStatus === 'inactive');
-
-      return matchesSearch && matchesStatus;
+      return matchesSearch && matchesStatus && matchesRegisteredFrom && matchesRegisteredTo && matchesDeactivatedFrom && matchesDeactivatedTo;
     });
-  }, [patientAccounts, searchText, statusFilter]);
+  }, [patientAccounts, searchText, statusFilter, dateFrom, dateTo, dateDeactivatedFrom, dateDeactivatedTo]);
 
-  const totalPages =
-    filteredAccounts.length === 0
-      ? 0
-      : Math.ceil(filteredAccounts.length / rowsPerPage);
+  const totalPages = filteredAccounts.length === 0 ? 0 : Math.ceil(filteredAccounts.length / rowsPerPage);
 
   const pagedAccounts = useMemo(() => {
     const start = currentPage > 0 ? (currentPage - 1) * rowsPerPage : 0;
@@ -184,7 +177,7 @@ export default function RecepPatientAcc() {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchText, statusFilter]);
+  }, [searchText, statusFilter, dateFrom, dateTo, dateDeactivatedFrom, dateDeactivatedTo]);
 
   useEffect(() => {
     setCurrentPage((page) => fixPage(page, totalPages));
@@ -476,68 +469,141 @@ export default function RecepPatientAcc() {
     }
   }
 
-  function exportAccountsToCSV() {
+  async function exportAccountsToPDF() {
     if (filteredAccounts.length === 0) {
       setShowExportModal(true);
       return;
     }
 
-    const headers = [
-      'Patient ID',
-      'Patient Name',
-      'Contact Number',
-      'Email',
-      'Date Registered',
-      'Date Deactivated',
-      'Status',
-    ];
+    try {
+      const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+      const pageWidth = doc.internal.pageSize.getWidth();
+      const generatedAt = new Date();
+      const formattedDateTime = generatedAt.toLocaleString('en-PH', {
+        dateStyle: 'long',
+        timeStyle: 'medium',
+      });
 
-    const rows = filteredAccounts.map((account) => [
-      account.id,
-      account.name,
-      account.contactNumber || 'N/A',
-      account.email || 'N/A',
-      account.registered || 'N/A',
-      account.deactivated || 'N/A',
-      account.status === 'ACTIVE' ? 'Active' : 'Inactive',
-    ]);
+      const formatRangeDate = (value) => {
+        if (!value) return '';
+        return new Date(`${value}T00:00:00`).toLocaleDateString('en-PH', {
+          year: 'numeric',
+          month: 'long',
+          day: 'numeric',
+        });
+      };
 
-    const csv = [];
-    csv.push(['Smile Empress Dental Hub']);
-    csv.push(['Patient Account Records']);
-    csv.push(['Generated Date', new Date().toLocaleString('en-PH')]);
-    csv.push(['Generated By', receptionistName]);
-    csv.push([
-      'Filter',
-      statusFilter === 'all'
-        ? 'All Patients'
-        : statusFilter === 'active'
-          ? 'Active Patients'
-          : 'Inactive Patients',
-    ]);
-    csv.push([]);
-    csv.push(headers);
-    rows.forEach((row) => csv.push(row));
+      const rangeLabel = dateFrom && dateTo ? `${formatRangeDate(dateFrom)} to ${formatRangeDate(dateTo)}` : dateFrom ? `From ${formatRangeDate(dateFrom)} onward` : dateTo ? `Up to ${formatRangeDate(dateTo)}` : 'All registration dates (all months and years)';
 
-    const csvContent =
-      '\uFEFF' +
-      csv.map((row) => row.map(formatCSVValue).join(',')).join('\n');
+      const statusLabel = statusFilter === 'all' ? 'All Patients' : statusFilter === 'active' ? 'Active Patients' : 'Inactive Patients';
 
-    const blob = new Blob([csvContent], {
-      type: 'text/csv;charset=utf-8;',
+      const logo = await loadReportLogo(clinicLogo);
+
+      doc.addImage(logo, 'PNG', 14, 10, 23, 23);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(17);
+      doc.setTextColor(212, 175, 55);
+      doc.text('SMILE EMPRESS DENTAL HUB', 43, 17);
+
+      doc.setFontSize(11);
+      doc.setTextColor(120, 94, 42);
+      doc.text('PATIENT ACCOUNT RECORDS', 43, 24);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9);
+      doc.setTextColor(80, 80, 80);
+      doc.text(`Exported by: ${receptionistName}`, 43, 32);
+      doc.text(`Date and Time: ${formattedDateTime}`, 43, 38);
+      doc.text(`Registration Date Range: ${rangeLabel}`, 14, 45);
+      doc.text(`Status Filter: ${statusLabel}`, 14, 51);
+      doc.text(`Total Records: ${filteredAccounts.length}`, pageWidth - 14, 51, { align: 'right' });
+
+      autoTable(doc, {
+        startY: 57,
+        head: [[
+          'Patient ID',
+          'Patient Name',
+          'Contact Number',
+          'Email',
+          'Date Registered',
+          'Date Deactivated',
+          'Status',
+        ]],
+        body: filteredAccounts.map((account) => [
+          account.id || 'N/A',
+          account.name || 'N/A',
+          account.contactNumber || 'N/A',
+          account.email || 'N/A',
+          account.registered || 'N/A',
+          account.deactivated || 'N/A',
+          account.status === 'ACTIVE' ? 'Active' : 'Inactive',
+        ]),
+        theme: 'grid',
+        styles: {
+          font: 'helvetica',
+          fontSize: 8,
+          cellPadding: 4,
+          textColor: [55, 45, 35],
+          lineColor: [226, 211, 174],
+          lineWidth: 0.2,
+          fillColor: [255, 255, 255],
+        },
+        headStyles: {
+          fillColor: [212, 175, 55],
+          textColor: [59, 21, 37],
+          fontStyle: 'bold',
+          lineColor: [184, 145, 35],
+          lineWidth: 0.5,
+        },
+        alternateRowStyles: {
+          fillColor: [255, 255, 255],
+        },
+        columnStyles: {
+          0: { cellWidth: 23 },
+          1: { cellWidth: 43 },
+          2: { cellWidth: 32 },
+          3: { cellWidth: 55 },
+          4: { cellWidth: 30 },
+          5: { cellWidth: 30 },
+          6: { cellWidth: 23 },
+        },
+        margin: { left: 14, right: 14 },
+        didDrawPage: () => {
+          const pageHeight = doc.internal.pageSize.getHeight();
+          doc.setDrawColor(212, 175, 55);
+          doc.setLineWidth(0.5);
+          doc.line(14, pageHeight - 13, pageWidth - 14, pageHeight - 13);
+          doc.setFontSize(8);
+          doc.setTextColor(120, 94, 42);
+          doc.text('Smile Empress Dental Hub | Patient Account Report', 14, pageHeight - 7);
+          doc.text(`Page ${doc.internal.getNumberOfPages()}`, pageWidth - 14, pageHeight - 7, { align: 'right' });
+        },
+      });
+
+      const fileDate = generatedAt.toISOString().slice(0, 10);
+      doc.save(`Smile_Empress_Patient_Accounts_${fileDate}.pdf`);
+    } catch (error) {
+      console.error('PDF export failed:', error);
+      alert('Unable to export the PDF. Please try again.');
+    }
+  }
+
+  function loadReportLogo(imageUrl) {
+    return new Promise((resolve, reject) => {
+      const image = new Image();
+      image.crossOrigin = 'anonymous';
+      image.onload = () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+        const context = canvas.getContext('2d');
+        context.drawImage(image, 0, 0);
+        resolve(canvas.toDataURL('image/png'));
+      };
+      image.onerror = reject;
+      image.src = imageUrl;
     });
-
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-
-    link.href = url;
-    link.download = 'patient_account_records.csv';
-
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-
-    URL.revokeObjectURL(url);
   }
 
   async function handleUpdateSubmit(event) {
@@ -573,39 +639,21 @@ export default function RecepPatientAcc() {
     setUpdateSaving(true);
     setUpdateErrors((current) => ({ ...current, form: '' }));
 
-    try {
-      const saved = await updatePatientAccount(selectedAccount.userId, {
-        full_name: buildFullName(selectedAccount),
-        email: selectedAccount.email,
-        contact_number: normalizeContactNumber(
-          selectedAccount.contactNumber,
-          selectedAccount.contactCountry
-        ),
-        status: selectedAccount.status === 'INACTIVE' ? 'Inactive' : 'Active',
-        temporary_password: selectedAccount.password || undefined,
-      });
+  try {
+    const saved = await updatePatientAccount(selectedAccount.userId, {
+      full_name: buildFullName(selectedAccount),
+      email: selectedAccount.email,
+      contact_number: normalizeContactNumber(selectedAccount.contactNumber, selectedAccount.contactCountry),
+      status: selectedAccount.status === 'INACTIVE' ? 'Inactive' : 'Active',
+      temporary_password: selectedAccount.password || undefined,
+    });
 
-      setPatientAccounts((currentAccounts) =>
-        currentAccounts.map((account) =>
-          account.userId === selectedAccount.userId
-            ? {
-                ...mapPatientAccount(saved),
-                deactivated:
-                  selectedAccount.status === 'INACTIVE'
-                    ? selectedAccount.deactivated || getTodayDate()
-                    : '',
-              }
-            : account
-        )
-      );
+    setPatientAccounts((currentAccounts) => currentAccounts.map((account) => account.userId === selectedAccount.userId ? { ...mapPatientAccount(saved), deactivated: selectedAccount.status === 'INACTIVE' ? selectedAccount.deactivated || getTodayDate() : '' } : account));
 
-      closeUpdateOverlay();
-    } catch (err) {
+    closeUpdateOverlay();
+  } catch (err) {
       setShowUpdateConfirmModal(false);
-      setUpdateErrors({
-        form:
-          err.response?.data?.message || 'Failed to update patient account.',
-      });
+      setUpdateErrors({form: err.response?.data?.message || 'Failed to update patient account.'});
     } finally {
       setUpdateSaving(false);
     }
@@ -690,41 +738,8 @@ export default function RecepPatientAcc() {
     }
   }
 
-  const createAccountSummaryRows = [
-    ['First Name', createForm.firstName || 'N/A'],
-    ['Middle Name', createForm.middleName || 'N/A'],
-    ['Last Name', createForm.lastName || 'N/A'],
-    ['Email', createForm.email || 'N/A'],
-    [
-      'Contact Number',
-      normalizeContactNumber(
-        createForm.contactNumber,
-        createForm.contactCountry
-      ) || 'N/A',
-    ],
-    ['Temporary Password', createForm.password ? 'Provided' : 'N/A'],
-  ];
-
-  const updateAccountSummaryRows = selectedAccount
-    ? [
-        ['First Name', selectedAccount.firstName || 'N/A'],
-        ['Middle Name', selectedAccount.middleName || 'N/A'],
-        ['Last Name', selectedAccount.lastName || 'N/A'],
-        ['Email', selectedAccount.email || 'N/A'],
-        [
-          'Contact Number',
-          normalizeContactNumber(
-            selectedAccount.contactNumber,
-            selectedAccount.contactCountry
-          ) || 'N/A',
-        ],
-        ['Temporary Password', selectedAccount.password ? 'Changed' : 'Unchanged'],
-        [
-          'Status',
-          selectedAccount.status === 'INACTIVE' ? 'Inactive' : 'Active',
-        ],
-      ]
-    : [];
+  const createAccountSummaryRows = [['First Name', createForm.firstName || 'N/A'], ['Middle Name', createForm.middleName || 'N/A'], ['Last Name', createForm.lastName || 'N/A'], ['Email', createForm.email || 'N/A'], ['Contact Number', normalizeContactNumber(createForm.contactNumber, createForm.contactCountry) || 'N/A'], ['Temporary Password', createForm.password ? 'Provided' : 'N/A']];
+  const updateAccountSummaryRows = selectedAccount ? [['First Name', selectedAccount.firstName || 'N/A'], ['Middle Name', selectedAccount.middleName || 'N/A'], ['Last Name', selectedAccount.lastName || 'N/A'], ['Email', selectedAccount.email || 'N/A'], ['Contact Number', normalizeContactNumber(selectedAccount.contactNumber, selectedAccount.contactCountry) || 'N/A'], ['Temporary Password', selectedAccount.password ? 'Changed' : 'Unchanged'], ['Status', selectedAccount.status === 'INACTIVE' ? 'Inactive' : 'Active']] : [];
 
   return (
     <div style={styles.page}>
@@ -732,84 +747,49 @@ export default function RecepPatientAcc() {
         <div style={styles.logo}>
           <img src={localStorage.getItem('clinic_logo_path') || clinicLogo} alt="Clinic Logo" style={styles.logoImg} />
         </div>
-
         <nav style={styles.menu}>
           <Link to="/receptionist" style={styles.menuItem}>
-            <i
-              className="fi fi-rr-chart-histogram"
-              style={styles.menuItemIcon}
-            ></i>
+            <i className="fi fi-rr-chart-histogram" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Dashboard</span>
           </Link>
-
           <Link to="/receptionistAppointments" style={styles.menuItem}>
-            <i
-              className="fi fi-rr-calendar-clock"
-              style={styles.menuItemIcon}
-            ></i>
+            <i className="fi fi-rr-calendar-clock" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Appointment</span>
           </Link>
-
           <Link to="/receptionistRecords" style={styles.menuItem}>
-            <i
-              className="fi fi-rr-clipboard-user"
-              style={styles.menuItemIcon}
-            ></i>
+            <i className="fi fi-rr-clipboard-user" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Patient Records</span>
           </Link>
-
           <Link to="/receptionistReceipts" style={styles.menuItem}>
-            <i
-              className="fi fi-rr-file-invoice-dollar"
-              style={styles.menuItemIcon}
-            ></i>
+            <i className="fi fi-rr-file-invoice-dollar" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Receipt Verification</span>
           </Link>
-
-          <Link
-            to="/receptionistPatientAcc"
-            style={{ ...styles.menuItem, ...styles.menuItemActive }}
-          >
+          <Link to="/receptionistPatientAcc" style={{ ...styles.menuItem, ...styles.menuItemActive }}>
             <i className="fi fi-rr-id-badge" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Patient Account</span>
           </Link>
-
           <Link to="/receptionistInventory" style={styles.menuItem}>
             <i className="fi fi-rr-boxes" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Inventory</span>
           </Link>
-
           <Link to="/receptionistMessage" style={styles.menuItem}>
-            <i
-              className="fi fi-rr-comment-alt"
-              style={styles.menuItemIcon}
-            ></i>
+            <i className="fi fi-rr-comment-alt" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Messages</span>
             <MessageUnreadBadge />
           </Link>
-
           <Link to="/receptionistInquiries" style={styles.menuItem}>
             <i className="fi fi-rr-inbox-in" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Online Inquiries</span>
           </Link>
-
           <Link to="/receptionistNotif" style={styles.menuItem}>
             <i className="fi fi-rr-bell" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Notification</span>
             <NotificationUnreadBadge />
           </Link>
         </nav>
-
         <div style={styles.logoutSection}>
-          <button
-            type="button"
-            style={{ ...styles.menuItem, ...styles.logoutItem, width: '100%' }}
-            onClick={openLogoutModal}
-          >
-            <i
-              className="fi fi-rr-sign-out-alt"
-              style={styles.menuItemIcon}
-            ></i>
+          <button type="button" style={{ ...styles.menuItem, ...styles.logoutItem, width: '100%' }} onClick={openLogoutModal}>
+            <i className="fi fi-rr-sign-out-alt" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Logout</span>
           </button>
         </div>
@@ -819,28 +799,16 @@ export default function RecepPatientAcc() {
         <header style={styles.topHeader}>
           <div style={styles.headerActions}>
             <div style={styles.profileDropdownWrapper} ref={profileMenuRef}>
-              <button
-                type="button"
-                style={styles.receptProfile}
-                onClick={() => setShowProfileMenu((prev) => !prev)}
-              >
+              <button type="button" style={styles.receptProfile} onClick={() => setShowProfileMenu((prev) => !prev)}>
                 <StaffHeaderAvatar styles={styles} />
-
                 <div style={styles.receptInfo}>
                   <div style={styles.receptName}>{receptionistName}</div>
                   <div style={styles.receptPosition}>Receptionist</div>
                 </div>
               </button>
-
               {showProfileMenu && (
                 <div style={styles.profileDropdown}>
-                  <Link
-                    to="/receptionistProfile"
-                    style={styles.viewProfileButton}
-                    onClick={() => setShowProfileMenu(false)}
-                  >
-                    View Profile
-                  </Link>
+                  <Link to="/receptionistProfile" style={styles.viewProfileButton} onClick={() => setShowProfileMenu(false)}>View Profile</Link>
                 </div>
               )}
             </div>
@@ -851,107 +819,73 @@ export default function RecepPatientAcc() {
           <section style={styles.accountHero}>
             <div>
               <span style={styles.heroBadge}>Patient Account</span>
-
-              <h2 style={styles.heroTitle}>
-                Manage patient login accounts and account status.
-              </h2>
-
-              <p style={styles.heroText}>
-                View patient access records, update account details, and monitor
-                active or inactive patient accounts.
-              </p>
+              <h2 style={styles.heroTitle}>Manage patient login accounts and account status.</h2>
+              <p style={styles.heroText}>View patient access records, update account details, and monitor active or inactive patient accounts.</p>
             </div>
-
             {!isMobile && (
               <div style={styles.heroIcon}>
-                <i
-                  className="fi fi-rr-id-badge"
-                  style={styles.heroIconText}
-                ></i>
+                <i className="fi fi-rr-id-badge" style={styles.heroIconText}></i>
               </div>
             )}
           </section>
 
           <section style={styles.summaryGrid}>
-            <SummaryCard
-              styles={styles}
-              icon="fi fi-rr-users"
-              colorStyle={styles.summaryIconBlue}
-              label="Total Patient Accounts"
-              value={summary.total}
-            />
-
-            <SummaryCard
-              styles={styles}
-              icon="fi fi-rr-badge-check"
-              colorStyle={styles.summaryIconGreen}
-              label="Active Patients"
-              value={summary.active}
-            />
-
-            <SummaryCard
-              styles={styles}
-              icon="fi fi-rr-user-slash"
-              colorStyle={styles.summaryIconOrange}
-              label="Inactive Patients"
-              value={summary.inactive}
-            />
+            <SummaryCard styles={styles} icon="fi fi-rr-users" colorStyle={styles.summaryIconBlue} label="Total Patient Accounts" value={summary.total} />
+            <SummaryCard styles={styles} icon="fi fi-rr-badge-check" colorStyle={styles.summaryIconGreen} label="Active Patients" value={summary.active} />
+            <SummaryCard styles={styles} icon="fi fi-rr-user-slash" colorStyle={styles.summaryIconOrange} label="Inactive Patients" value={summary.inactive} />
           </section>
 
-          <section style={styles.filterCard}>
+          <div style={{ ...styles.filterCard, flexWrap: 'wrap' }}>
             <div style={styles.searchBox}>
               <i className="fi fi-rr-search" style={styles.searchIcon}></i>
-
-              <input
-                type="text"
-                placeholder="Search patient name or ID"
-                value={searchText}
-                onChange={(event) => setSearchText(event.target.value)}
-                style={styles.searchInput}
-              />
+              <input type="text" placeholder="Search patient name or ID" value={searchText} onChange={(event) => setSearchText(event.target.value)} style={styles.searchInput} />
             </div>
 
             <div style={styles.filterRight}>
-              <select
-                value={statusFilter}
-                onChange={(event) => setStatusFilter(event.target.value)}
-                style={styles.patientFilter}
-              >
+              <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} style={styles.patientFilter}>
                 <option value="all">All Patients</option>
                 <option value="active">Active Patients</option>
                 <option value="inactive">Inactive Patients</option>
               </select>
-
-              <button
-                type="button"
-                style={styles.addAccountBtn}
-                onClick={openCreateOverlay}
-              >
+              <button type="button" style={styles.addAccountBtn} onClick={openCreateOverlay}>
                 <i className="fi fi-rr-plus"></i>
                 <span>Add Account</span>
               </button>
             </div>
-          </section>
+
+            <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 20, width: '100%', paddingTop: 12, borderTop: '1px solid #f0e5c9' }}>
+              <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <span style={{ fontSize: 12, fontWeight: 700, color: '#80652b' }}>Date Registered:</span>
+                <label style={{ fontSize: 12, color: '#64748b' }}>From</label>
+                <input type="date" value={dateFrom} max={dateTo || undefined} onChange={(event) => setDateFrom(event.target.value)} style={{ ...styles.patientFilter, minWidth: 130 }} />
+                <label style={{ fontSize: 12, color: '#64748b' }}>To</label>
+                <input type="date" value={dateTo} min={dateFrom || undefined} onChange={(event) => setDateTo(event.target.value)} style={{ ...styles.patientFilter, minWidth: 130 }} />
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <span style={{ fontSize: 12, fontWeight: 700, color: '#80652b' }}>Date Deactivated:</span>
+                <label style={{ fontSize: 12, color: '#64748b' }}>From</label>
+                <input type="date" value={dateDeactivatedFrom} max={dateDeactivatedTo || undefined} onChange={(event) => setDateDeactivatedFrom(event.target.value)} style={{ ...styles.patientFilter, minWidth: 130 }} />
+                <label style={{ fontSize: 12, color: '#64748b' }}>To</label>
+                <input type="date" value={dateDeactivatedTo} min={dateDeactivatedFrom || undefined} onChange={(event) => setDateDeactivatedTo(event.target.value)} style={{ ...styles.patientFilter, minWidth: 130 }} />
+              </div>
+
+              {(dateFrom || dateTo || dateDeactivatedFrom || dateDeactivatedTo) && <button type="button" onClick={() => { setDateFrom(''); setDateTo(''); setDateDeactivatedFrom(''); setDateDeactivatedTo(''); }} style={{ border: 'none', background: 'transparent', color: '#9b2635', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>Clear Dates</button>}
+            </div>
+          </div>
 
           <section style={styles.dashboardCard}>
             <div style={styles.cardHeader}>
               <div>
                 <h3 style={styles.cardTitle}>Patient Account List</h3>
-                <p style={styles.cardSubtitle}>
-                  View, search, filter, and update patient account information.
-                </p>
+                <p style={styles.cardSubtitle}>View, search, filter, and update patient account information.</p>
               </div>
 
-              <button
-                type="button"
-                style={styles.exportCsvBtn}
-                onClick={exportAccountsToCSV}
-              >
-                <i className="fi fi-rr-file-csv"></i>
-                Export CSV
+              <button type="button" onClick={exportAccountsToPDF} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: '11px 18px', border: 'none', borderRadius: 9, background: 'linear-gradient(135deg, #b91c1c, #7f1d1d)', color: '#ffffff', fontSize: 13, fontWeight: 700, cursor: 'pointer', boxShadow: '0 3px 8px rgba(127, 29, 29, 0.2)' }}>
+                <i className="fi fi-rr-file-pdf"></i>
+                Export PDF
               </button>
             </div>
-
             <div style={styles.tableScroll}>
               <table style={styles.accountTable}>
                 <thead>
@@ -960,20 +894,16 @@ export default function RecepPatientAcc() {
                     <th style={styles.th}>Patient Name</th>
                     <th style={styles.th}>Contact Number</th>
                     <th style={styles.th}>Date Registered</th>
-                    <th style={styles.th}>Date Deactivate</th>
+                    <th style={styles.th}>Date Deactivated</th>
                     <th style={styles.th}>Status</th>
-                    <th style={{ ...styles.th, ...styles.actionTh }}>
-                      Action
-                    </th>
+                    <th style={{ ...styles.th, ...styles.actionTh }}>Action</th>
                   </tr>
                 </thead>
 
                 <tbody>
                   {pagedAccounts.length === 0 ? (
                     <tr>
-                      <td colSpan="7" style={styles.emptyCell}>
-                        No matching patient account found.
-                      </td>
+                      <td colSpan="7" style={styles.emptyCell}>No matching patient account found.</td>
                     </tr>
                   ) : (
                     pagedAccounts.map((account) => (
@@ -982,15 +912,8 @@ export default function RecepPatientAcc() {
                         <td style={styles.td}>{account.name}</td>
                         <td style={styles.td}>{account.contactNumber}</td>
                         <td style={styles.td}>{account.registered}</td>
-                        <td style={styles.td}>
-                          {account.deactivated || '-'}
-                        </td>
-                        <td style={styles.td}>
-                          <StatusBadge
-                            styles={styles}
-                            status={account.status}
-                          />
-                        </td>
+                        <td style={styles.td}>{account.deactivated || '-'}</td>
+                        <td style={styles.td}><StatusBadge styles={styles} status={account.status} /></td>
                         <td style={{ ...styles.td, ...styles.actionTd }}>
                           <button type="button" style={styles.editBtn} onClick={() => openUpdateOverlay(account)}>Edit</button>
                         </td>
@@ -1001,151 +924,41 @@ export default function RecepPatientAcc() {
               </table>
             </div>
 
-            <Pagination
-              styles={styles}
-              page={currentPage}
-              totalPages={totalPages}
-              onPrev={() => setCurrentPage((page) => Math.max(page - 1, 1))}
-              onNext={() =>
-                setCurrentPage((page) => Math.min(page + 1, totalPages))
-              }
-            />
+            <Pagination styles={styles} page={currentPage} totalPages={totalPages} onPrev={() => setCurrentPage((page) => Math.max(page - 1, 1))} onNext={() => setCurrentPage((page) => Math.min(page + 1, totalPages))} />
           </section>
         </main>
       </div>
 
       {showUpdateOverlay && selectedAccount && (
-        <div
-          style={styles.overlay}
-          onClick={(event) => handleOverlayClick(event, openUpdateCancelModal)}
-        >
+        <div style={styles.overlay} onClick={(event) => handleOverlayClick(event, openUpdateCancelModal)}>
           <div style={styles.overlayContent}>
             <div style={styles.overlayHeader}>
               <div>
                 <h3 style={styles.overlayTitle}>Update Patient Account</h3>
-                <p style={styles.overlaySubtitle}>
-                  Edit patient account details and status.
-                </p>
+                <p style={styles.overlaySubtitle}>Edit patient account details and status.</p>
               </div>
             </div>
-
             <form style={styles.overlayBody} onSubmit={handleUpdateSubmit} noValidate>
-              {updateErrors.form && (
-                <div style={styles.formError}>{updateErrors.form}</div>
-              )}
-
+              {updateErrors.form && <div style={styles.formError}>{updateErrors.form}</div>}
               <div style={styles.formGrid}>
-                <InputField
-                  styles={styles}
-                  label="First Name"
-                  value={selectedAccount.firstName}
-                  onChange={(value) => handleUpdateChange('firstName', value)}
-                  onBlur={() => handleUpdateBlur('firstName')}
-                  error={updateTouched.firstName ? updateErrors.firstName : ''}
-                  required
-                />
-
-                <InputField
-                  styles={styles}
-                  label="Middle Name"
-                  value={selectedAccount.middleName}
-                  onChange={(value) => handleUpdateChange('middleName', value)}
-                  onBlur={() => handleUpdateBlur('middleName')}
-                  error={updateTouched.middleName ? updateErrors.middleName : ''}
-                />
-
-                <InputField
-                  styles={styles}
-                  label="Last Name"
-                  value={selectedAccount.lastName}
-                  onChange={(value) => handleUpdateChange('lastName', value)}
-                  onBlur={() => handleUpdateBlur('lastName')}
-                  error={updateTouched.lastName ? updateErrors.lastName : ''}
-                  required
-                />
-
-                <PhoneField
-                  styles={styles}
-                  label="Contact Number"
-                  country={selectedAccount.contactCountry}
-                  onCountryChange={handleUpdatePhoneCountryChange}
-                  value={selectedAccount.contactNumber}
-                  onChange={(value) =>
-                    handleUpdateChange('contactNumber', value)
-                  }
-                  onBlur={() => handleUpdateBlur('contactNumber')}
-                  error={
-                    updateTouched.contactNumber
-                      ? updateErrors.contactNumber
-                      : ''
-                  }
-                  required
-                />
-
-                <InputField
-                  styles={styles}
-                  label="Email"
-                  type="email"
-                  value={selectedAccount.email}
-                  onChange={(value) => handleUpdateChange('email', value)}
-                  onBlur={() => handleUpdateBlur('email')}
-                  error={updateTouched.email ? updateErrors.email : ''}
-                  required
-                />
-
-                <InputField
-                  styles={styles}
-                  label="Date Registered"
-                  value={selectedAccount.registered}
-                  readOnly
-                />
-
-                <InputField
-                  styles={styles}
-                  label="Temporary Password"
-                  type="password"
-                  value={selectedAccount.password || ''}
-                  onChange={(value) => handleUpdateChange('password', value)}
-                  onBlur={() => handleUpdateBlur('password')}
-                  error={updateTouched.password ? updateErrors.password : ''}
-                  placeholder="Leave blank to keep current password"
-                />
-
+                <InputField styles={styles} label="First Name" value={selectedAccount.firstName} onChange={(value) => handleUpdateChange('firstName', value)} onBlur={() => handleUpdateBlur('firstName')} error={updateTouched.firstName ? updateErrors.firstName : ''} required />
+                <InputField styles={styles} label="Middle Name" value={selectedAccount.middleName} onChange={(value) => handleUpdateChange('middleName', value)} onBlur={() => handleUpdateBlur('middleName')} error={updateTouched.middleName ? updateErrors.middleName : ''} />
+                <InputField styles={styles} label="Last Name" value={selectedAccount.lastName} onChange={(value) => handleUpdateChange('lastName', value)} onBlur={() => handleUpdateBlur('lastName')} error={updateTouched.lastName ? updateErrors.lastName : ''} required />
+                <PhoneField styles={styles} label="Contact Number" country={selectedAccount.contactCountry} onCountryChange={handleUpdatePhoneCountryChange} value={selectedAccount.contactNumber} onChange={(value) => handleUpdateChange('contactNumber', value)} onBlur={() => handleUpdateBlur('contactNumber')} error={updateTouched.contactNumber ? updateErrors.contactNumber : ''} required />
+                <InputField styles={styles} label="Email" type="email" value={selectedAccount.email} onChange={(value) => handleUpdateChange('email', value)} onBlur={() => handleUpdateBlur('email')} error={updateTouched.email ? updateErrors.email : ''} required />
+                <InputField styles={styles} label="Date Registered" value={selectedAccount.registered} readOnly />
+                <InputField styles={styles} label="Temporary Password" type="password" value={selectedAccount.password || ''} onChange={(value) => handleUpdateChange('password', value)} onBlur={() => handleUpdateBlur('password')} error={updateTouched.password ? updateErrors.password : ''} placeholder="Leave blank to keep current password" />
                 <div style={styles.field}>
                   <label style={styles.fieldLabel}>Status</label>
-                  <select
-                    value={selectedAccount.status}
-                    onChange={(event) =>
-                      handleUpdateChange('status', event.target.value)
-                    }
-                    style={styles.fieldInput}
-                    required
-                  >
+                  <select value={selectedAccount.status} onChange={(event) => handleUpdateChange('status', event.target.value)} style={styles.fieldInput} required>
                     <option value="ACTIVE">Active</option>
                     <option value="INACTIVE">Inactive</option>
                   </select>
                 </div>
               </div>
-
               <div style={styles.overlayActions}>
-                <button
-                  type="button"
-                  style={styles.cancelOverlayBtn}
-                  onClick={openUpdateCancelModal}
-                >
-                  Cancel
-                </button>
-
-                <button
-                  type="submit"
-                  style={{
-                    ...styles.submitBtn,
-                    ...(updateSaving ? styles.buttonDisabled : {}),
-                  }}
-                  disabled={updateSaving}
-                >
-                  Update
-                </button>
+                <button type="button" style={styles.cancelOverlayBtn} onClick={openUpdateCancelModal}>Cancel</button>
+                <button type="submit" style={{ ...styles.submitBtn, ...(updateSaving ? styles.buttonDisabled : {}) }} disabled={updateSaving}>Update</button>
               </div>
             </form>
           </div>
@@ -1153,17 +966,12 @@ export default function RecepPatientAcc() {
       )}
 
       {showCreateOverlay && (
-        <div
-          style={styles.overlay}
-          onClick={handleCreateOverlayClick}
-        >
-          <div style={styles.overlayContent}>
-            <div style={styles.overlayHeader}>
-              <div>
-                <h3 style={styles.overlayTitle}>Create Patient Account</h3>
-                <p style={styles.overlaySubtitle}>
-                  Add a new login account for a patient.
-                </p>
+          <div style={styles.overlay} onClick={handleCreateOverlayClick}>
+            <div style={styles.overlayContent}>
+              <div style={styles.overlayHeader}>
+                <div>
+                  <h3 style={styles.overlayTitle}>Create Patient Account</h3>
+                  <p style={styles.overlaySubtitle}>Add a new login account for a patient.</p>
               </div>
 
             </div>
@@ -1174,109 +982,17 @@ export default function RecepPatientAcc() {
               )}
 
               <div style={styles.formGrid}>
-                <InputField
-                  styles={styles}
-                  label="First Name"
-                  value={createForm.firstName}
-                  onChange={(value) => handleCreateChange('firstName', value)}
-                  onBlur={() => handleCreateBlur('firstName')}
-                  error={createTouched.firstName ? createErrors.firstName : ''}
-                  required
-                />
-
-                <InputField
-                  styles={styles}
-                  label="Middle Name"
-                  value={createForm.middleName}
-                  onChange={(value) => handleCreateChange('middleName', value)}
-                  onBlur={() => handleCreateBlur('middleName')}
-                  error={createTouched.middleName ? createErrors.middleName : ''}
-                />
-
-                <InputField
-                  styles={styles}
-                  label="Last Name"
-                  value={createForm.lastName}
-                  onChange={(value) => handleCreateChange('lastName', value)}
-                  onBlur={() => handleCreateBlur('lastName')}
-                  error={createTouched.lastName ? createErrors.lastName : ''}
-                  required
-                />
-
-                <InputField
-                  styles={styles}
-                  label="Email"
-                  type="email"
-                  value={createForm.email}
-                  onChange={(value) => handleCreateChange('email', value)}
-                  onBlur={() => handleCreateBlur('email')}
-                  error={createTouched.email ? createErrors.email : ''}
-                  required
-                />
-
-                <PhoneField
-                  styles={styles}
-                  label="Contact Number"
-                  country={createForm.contactCountry}
-                  onCountryChange={handleCreatePhoneCountryChange}
-                  value={createForm.contactNumber}
-                  onChange={(value) =>
-                    handleCreateChange('contactNumber', value)
-                  }
-                  onBlur={() => handleCreateBlur('contactNumber')}
-                  error={
-                    createTouched.contactNumber
-                      ? createErrors.contactNumber
-                      : ''
-                  }
-                  required
-                />
-
-                <InputField
-                  styles={styles}
-                  label="Temporary Password"
-                  type={showCreatePassword ? 'text' : 'password'}
-                  value={createForm.password}
-                  onChange={(value) => handleCreateChange('password', value)}
-                  onBlur={() => handleCreateBlur('password')}
-                  error={createTouched.password ? createErrors.password : ''}
-                  rightElement={
-                    <button
-                      type="button"
-                      style={styles.passwordToggle}
-                      onClick={() => setShowCreatePassword((current) => !current)}
-                      aria-label={
-                        showCreatePassword
-                          ? 'Hide temporary password'
-                          : 'Show temporary password'
-                      }
-                    >
-                      {showCreatePassword ? 'Hide' : 'Show'}
-                    </button>
-                  }
-                  required
-                />
+                <InputField styles={styles} label="First Name" value={createForm.firstName} onChange={(value) => handleCreateChange('firstName', value)} onBlur={() => handleCreateBlur('firstName')} error={createTouched.firstName ? createErrors.firstName : ''} required />
+                <InputField styles={styles} label="Middle Name" value={createForm.middleName} onChange={(value) => handleCreateChange('middleName', value)} onBlur={() => handleCreateBlur('middleName')} error={createTouched.middleName ? createErrors.middleName : ''} />
+                <InputField styles={styles} label="Last Name" value={createForm.lastName} onChange={(value) => handleCreateChange('lastName', value)} onBlur={() => handleCreateBlur('lastName')} error={createTouched.lastName ? createErrors.lastName : ''} required />
+                <InputField styles={styles} label="Email" type="email" value={createForm.email} onChange={(value) => handleCreateChange('email', value)} onBlur={() => handleCreateBlur('email')} error={createTouched.email ? createErrors.email : ''} required />
+                <PhoneField styles={styles} label="Contact Number" country={createForm.contactCountry} onCountryChange={handleCreatePhoneCountryChange} value={createForm.contactNumber} onChange={(value) => handleCreateChange('contactNumber', value)} onBlur={() => handleCreateBlur('contactNumber')} error={createTouched.contactNumber ? createErrors.contactNumber : ''} required />
+                <InputField styles={styles} label="Temporary Password" type={showCreatePassword ? 'text' : 'password'} value={createForm.password} onChange={(value) => handleCreateChange('password', value)} onBlur={() => handleCreateBlur('password')} error={createTouched.password ? createErrors.password : ''} rightElement={<button type="button" style={styles.passwordToggle} onClick={() => setShowCreatePassword((current) => !current)} aria-label={showCreatePassword ? 'Hide temporary password' : 'Show temporary password'}>{showCreatePassword ? 'Hide' : 'Show'}</button>} required />
               </div>
 
               <div style={styles.overlayActions}>
-                <button
-                  type="button"
-                  style={styles.cancelOverlayBtn}
-                  onClick={openCreateCancelModal}
-                >
-                  Cancel
-                </button>
-
-                <button
-                  type="submit"
-                  style={{
-                    ...styles.submitBtn,
-                    ...(createSaving ? styles.buttonDisabled : {}),
-                  }}
-                  disabled={createSaving}
-                >
-                  Create Account
-                </button>
+                <button type="button" style={styles.cancelOverlayBtn} onClick={openCreateCancelModal}>Cancel</button>
+                <button type="submit" style={{ ...styles.submitBtn, ...(createSaving ? styles.buttonDisabled : {}) }} disabled={createSaving}>Create Account</button>
               </div>
             </form>
           </div>
@@ -1289,30 +1005,12 @@ export default function RecepPatientAcc() {
             <div style={styles.modalIcon}>
               <i className="fi fi-rr-exclamation" style={styles.modalIconText}></i>
             </div>
-
             <h2 style={styles.modalTitle}>Cancel Update Account</h2>
-            <p style={styles.modalText}>
-              Are you sure you want to cancel? These changes will not be saved.
-            </p>
-
+            <p style={styles.modalText}>Are you sure you want to cancel? These changes will not be saved.</p>
             <AccountSummaryRows rows={updateAccountSummaryRows} styles={styles} />
-
             <div style={styles.modalActions}>
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.cancelBtn }}
-                onClick={closeUpdateCancelModal}
-              >
-                No
-              </button>
-
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.logoutBtn }}
-                onClick={confirmUpdateCancel}
-              >
-                Yes, Cancel
-              </button>
+              <button type="button" style={{ ...styles.modalButton, ...styles.cancelBtn }} onClick={closeUpdateCancelModal}>No</button>
+              <button type="button" style={{ ...styles.modalButton, ...styles.logoutBtn }} onClick={confirmUpdateCancel}>Yes, Cancel</button>
             </div>
           </div>
         </div>
@@ -1339,27 +1037,8 @@ export default function RecepPatientAcc() {
             )}
 
             <div style={styles.modalActions}>
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.cancelBtn }}
-                disabled={updateSaving}
-                onClick={closeUpdateConfirmModal}
-              >
-                Cancel
-              </button>
-
-              <button
-                type="button"
-                style={{
-                  ...styles.modalButton,
-                  ...styles.confirmSubmitBtn,
-                  ...(updateSaving ? styles.buttonDisabled : {}),
-                }}
-                disabled={updateSaving}
-                onClick={handleConfirmUpdateAccount}
-              >
-                {updateSaving ? 'Updating...' : 'Update'}
-              </button>
+              <button type="button" style={{ ...styles.modalButton, ...styles.cancelBtn }} disabled={updateSaving} onClick={closeUpdateConfirmModal}>Cancel</button>
+              <button type="button" style={{ ...styles.modalButton, ...styles.confirmSubmitBtn, ...(updateSaving ? styles.buttonDisabled : {}) }} disabled={updateSaving} onClick={handleConfirmUpdateAccount}>{updateSaving ? 'Updating...' : 'Update'}</button>
             </div>
           </div>
         </div>
@@ -1380,21 +1059,8 @@ export default function RecepPatientAcc() {
             <AccountSummaryRows rows={createAccountSummaryRows} styles={styles} />
 
             <div style={styles.modalActions}>
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.cancelBtn }}
-                onClick={closeCreateCancelModal}
-              >
-                No
-              </button>
-
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.logoutBtn }}
-                onClick={confirmCreateCancel}
-              >
-                Yes, Cancel
-              </button>
+              <button type="button" style={{ ...styles.modalButton, ...styles.cancelBtn }} onClick={closeCreateCancelModal}>No</button>
+              <button type="button" style={{ ...styles.modalButton, ...styles.logoutBtn }} onClick={confirmCreateCancel}>Yes, Cancel</button>
             </div>
           </div>
         </div>
@@ -1421,89 +1087,37 @@ export default function RecepPatientAcc() {
             )}
 
             <div style={styles.modalActions}>
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.cancelBtn }}
-                disabled={createSaving}
-                onClick={closeCreateConfirmModal}
-              >
-                Cancel
-              </button>
-
-              <button
-                type="button"
-                style={{
-                  ...styles.modalButton,
-                  ...styles.confirmSubmitBtn,
-                  ...(createSaving ? styles.buttonDisabled : {}),
-                }}
-                disabled={createSaving}
-                onClick={handleConfirmCreateAccount}
-              >
-                {createSaving ? 'Creating...' : 'Create'}
-              </button>
+              <button type="button" style={{ ...styles.modalButton, ...styles.cancelBtn }} disabled={createSaving} onClick={closeCreateConfirmModal}>Cancel</button>
+              <button type="button" style={{ ...styles.modalButton, ...styles.confirmSubmitBtn, ...(createSaving ? styles.buttonDisabled : {}) }} disabled={createSaving} onClick={handleConfirmCreateAccount}>{createSaving ? 'Creating...' : 'Create'}</button>
             </div>
           </div>
         </div>
       )}
 
       {showExportModal && (
-        <div
-          style={styles.exportModalOverlay}
-          onClick={(event) => handleOverlayClick(event, () => setShowExportModal(false))}
-        >
+        <div style={styles.exportModalOverlay} onClick={(event) => handleOverlayClick(event, () => setShowExportModal(false))}>
           <div style={styles.exportModalContent}>
             <h2 style={styles.exportModalTitle}>No Patient Account Records</h2>
-
             <div style={styles.exportModalDivider}></div>
-
-            <p style={styles.exportModalText}>
-              No patient account records available to export.
-            </p>
-
-            <button
-              type="button"
-              style={styles.exportModalButton}
-              onClick={() => setShowExportModal(false)}
-            >
-              Okay
-            </button>
+            <p style={styles.exportModalText}>No patient account records available to export.</p>
+            <button type="button" style={styles.exportModalButton} onClick={() => setShowExportModal(false)}>Okay</button>
           </div>
         </div>
       )}
 
       {showLogoutModal && (
-        <div
-          style={styles.modal}
-          onClick={(event) => handleOverlayClick(event, closeLogoutModal)}
-        >
+        <div style={styles.modal} onClick={(event) => handleOverlayClick(event, closeLogoutModal)}>
           <div style={styles.modalContent}>
             <div style={styles.modalIcon}>
-              <i
-                className="fi fi-rr-sign-out-alt"
-                style={styles.modalIconText}
-              ></i>
+              <i className="fi fi-rr-sign-out-alt" style={styles.modalIconText}></i>
             </div>
 
             <h2 style={styles.modalTitle}>Confirm Logout</h2>
             <p style={styles.modalText}>Are you sure you want to log out?</p>
 
             <div style={styles.modalActions}>
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.cancelBtn }}
-                onClick={closeLogoutModal}
-              >
-                Cancel
-              </button>
-
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.logoutBtn }}
-                onClick={handleLogout}
-              >
-                Logout
-              </button>
+              <button type="button" style={{ ...styles.modalButton, ...styles.cancelBtn }} onClick={closeLogoutModal}>Cancel</button>
+              <button type="button" style={{ ...styles.modalButton, ...styles.logoutBtn }} onClick={handleLogout}>Logout</button>
             </div>
           </div>
         </div>
@@ -1531,18 +1145,8 @@ function StatusBadge({ styles, status }) {
   const isActive = status === 'ACTIVE';
 
   return (
-    <span
-      style={{
-        ...styles.status,
-        ...(isActive ? styles.statusActive : styles.statusInactive),
-      }}
-    >
-      <i
-        className={
-          isActive ? 'fi fi-rr-check-circle' : 'fi fi-rr-cross-circle'
-        }
-      ></i>
-      {isActive ? 'Active' : 'Inactive'}
+    <span style={{ ...styles.status, ...(isActive ? styles.statusActive : styles.statusInactive) }}>
+      <i className={isActive ? 'fi fi-rr-check-circle' : 'fi fi-rr-cross-circle'}></i>{isActive ? 'Active' : 'Inactive'}
     </span>
   );
 }
@@ -1550,14 +1154,7 @@ function StatusBadge({ styles, status }) {
 function Pagination({ styles, page, totalPages, onPrev, onNext }) {
   return (
     <div style={styles.pagination}>
-      <button
-        type="button"
-        style={{ ...styles.pageBtn, ...styles.prevPageBtn,
-          ...(page <= 1 ? styles.pageBtnDisabled : {}),
-        }}
-        disabled={page <= 1}
-        onClick={onPrev}
-      >
+      <button type="button" style={{ ...styles.pageBtn, ...styles.prevPageBtn, ...(page <= 1 ? styles.pageBtnDisabled : {}) }} disabled={page <= 1} onClick={onPrev}>
         Previous
       </button>
 
@@ -1565,16 +1162,7 @@ function Pagination({ styles, page, totalPages, onPrev, onNext }) {
         Page {page} of {totalPages}
       </span>
 
-      <button
-        type="button"
-        style={{ ...styles.pageBtn, ...styles.nextPageBtn,
-          ...(page >= totalPages || totalPages === 0
-            ? styles.pageBtnDisabled
-            : {}),
-        }}
-        disabled={page >= totalPages || totalPages === 0}
-        onClick={onNext}
-      >
+      <button type="button" style={{ ...styles.pageBtn, ...styles.nextPageBtn, ...(page >= totalPages || totalPages === 0 ? styles.pageBtnDisabled : {}) }} disabled={page >= totalPages || totalPages === 0} onClick={onNext}>
         Next
       </button>
     </div>
@@ -1658,35 +1246,15 @@ function PhoneField({
         {error && <span style={styles.fieldErrorAsterisk}> *</span>}
       </label>
       <div style={styles.phoneInputContainer}>
-        <select
-          value={country}
-          onChange={(event) => onCountryChange?.(event.target.value)}
-          style={{
-            ...styles.phoneCountrySelect,
-            ...(error ? styles.phoneButtonError : {}),
-          }}
-          aria-label="Country code"
-        >
+        <select value={country} onChange={(event) => onCountryChange?.(event.target.value)} style={{ ...styles.phoneCountrySelect, ...(error ? styles.phoneButtonError : {}) }} aria-label="Country code">
           {phoneCountries.map((option) => (
             <option key={option.country} value={option.country}>
               {option.country} +{option.callingCode}
             </option>
           ))}
         </select>
-        <input
-          type="tel"
-          value={value}
-          onChange={(event) => onChange?.(event.target.value)}
-          onBlur={onBlur}
-          style={{
-            ...styles.phoneInput,
-            ...(error ? styles.fieldInputError : {}),
-          }}
-          placeholder="9123456789"
-          inputMode="numeric"
-          required={required}
-          name="contactNumber"
-        />
+
+        <input type="tel" value={value} onChange={(event) => onChange?.(event.target.value)} onBlur={onBlur} style={{ ...styles.phoneInput, ...(error ? styles.fieldInputError : {}) }} placeholder="9123456789" inputMode="numeric" required={required} name="contactNumber" />
       </div>
       {error && <span style={styles.fieldError}>{error}</span>}
     </div>
@@ -1717,21 +1285,13 @@ function mapPatientAccount(patient = {}) {
     firstName: patient.first_name || nameParts.firstName,
     middleName: patient.middle_name || nameParts.middleName,
     lastName: patient.last_name || nameParts.lastName,
-    name:
-      fullName ||
-      buildFullName({
-        firstName: patient.first_name,
-        middleName: patient.middle_name,
-        lastName: patient.last_name,
-      }),
+    name: fullName || buildFullName({ firstName: patient.first_name, middleName: patient.middle_name, lastName: patient.last_name }),
     contactNumber: patient.contact_number || '',
     contactCountry: phoneForm.country,
     email: patient.email || '',
     password: '',
     registered: formatDate(patient.registered_at || patient.created_at),
-    deactivated: patient.deactivated_at
-      ? formatDate(patient.deactivated_at)
-      : '',
+    deactivated: patient.deactivated_at ? formatDate(patient.deactivated_at) : '',
     status: status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
   };
 }
@@ -1932,51 +1492,37 @@ function validateUpdateAccountField(field, value, account = emptyCreateForm) {
 
 function validateAccountForm(account, requirePassword, requireNames = requirePassword) {
   const errors = {};
-  const contactError = validateContactNumber(
-    account.contactNumber,
-    account.contactCountry
-  );
+  const contactError = validateContactNumber(account.contactNumber, account.contactCountry);
   const emailError = validateEmail(account.email);
-  const requiredFirstNameError = validateNameField(account.firstName, requireNames);
+  const firstNameError = validateNameField(account.firstName, requireNames);
   const middleNameError = validateNameField(account.middleName);
-  const requiredLastNameError = validateNameField(account.lastName, requireNames);
+  const lastNameError = validateNameField(account.lastName, requireNames);
 
-  if (requireNames && requiredFirstNameError) {
-    errors.firstName = requiredFirstNameError;
-  }
+  if (requireNames && firstNameError) 
+    errors.firstName = firstNameError;
 
-  if (middleNameError) {
+  if (middleNameError) 
     errors.middleName = middleNameError;
-  }
 
-  if (requireNames && requiredLastNameError) {
-    errors.lastName = requiredLastNameError;
-  }
+  if (requireNames && lastNameError) 
+    errors.lastName = lastNameError;
 
-  if (!buildFullName(account)) {
-    errors.form = 'Patient name is required.';
-  }
-
-  if (contactError) {
+  if (contactError) 
     errors.contactNumber = contactError;
-  }
 
-  if (emailError) {
+  if (emailError) 
     errors.email = emailError;
-  }
 
   if (requirePassword) {
     const passwordError = validateTemporaryPassword(account.password);
-
-    if (passwordError) {
-      errors.password = passwordError;
-    }
+    if (passwordError) errors.password = passwordError;
   } else if (account.password) {
     const passwordError = validateTemporaryPassword(account.password);
+    if (passwordError) errors.password = passwordError;
+  }
 
-    if (passwordError) {
-      errors.password = passwordError;
-    }
+  if (Object.keys(errors).length > 0) {
+    errors.form = 'Please complete all required fields and correct the errors below.';
   }
 
   return errors;

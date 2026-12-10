@@ -1,17 +1,8 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  getCountries,
-  getCountryCallingCode,
-  parsePhoneNumberFromString,
-} from 'libphonenumber-js';
-
+import { getCountries, getCountryCallingCode, parsePhoneNumberFromString } from 'libphonenumber-js';
 import { useAuth } from '../auth/AuthContext';
-import {
-  getPatientProfile,
-  listPatients,
-  updateStaffPatientProfile,
-} from '../api/patients';
+import { getPatientProfile, listPatients, updateStaffPatientProfile } from '../api/patients';
 import { getTreatmentPlansByPatient } from '../api/treatmentPlans';
 import api from '../api/axios';
 import MessageUnreadBadge from '../components/MessageUnreadBadge';
@@ -138,6 +129,8 @@ export default function RecepRecords() {
   const [searchText, setSearchText] = useState('');
   const [genderFilter, setGenderFilter] = useState('all');
   const [currentPage, setCurrentPage] = useState(1);
+  const [dateCreatedFrom, setDateCreatedFrom] = useState('');
+  const [dateCreatedTo, setDateCreatedTo] = useState('');
 
   const [screenWidth, setScreenWidth] = useState(
     typeof window !== 'undefined' ? window.innerWidth : 1200
@@ -160,18 +153,17 @@ export default function RecepRecords() {
     const genderValue = genderFilter.toLowerCase();
 
     return patients.filter((patient) => {
-      const searchData =
-        `${patient.id} ${patient.lastName} ${patient.firstName} ${patient.middleName} ${patient.email} ${patient.contactNumber}`.toLowerCase();
+      const searchData = `${patient.firstName || ''} ${patient.middleName || ''} ${patient.lastName || ''} ${patient.fullName || ''}`.toLowerCase();
+      const createdDate = patient.dateCreated || '';
 
       const matchesSearch = searchData.includes(searchValue);
+      const matchesGender = genderValue === 'all' || String(patient.gender).toLowerCase() === genderValue;
+      const matchesCreatedFrom = !dateCreatedFrom || (createdDate && createdDate >= dateCreatedFrom);
+      const matchesCreatedTo = !dateCreatedTo || (createdDate && createdDate <= dateCreatedTo);
 
-      const matchesGender =
-        genderValue === 'all' ||
-        String(patient.gender).toLowerCase() === genderValue;
-
-      return matchesSearch && matchesGender;
+      return matchesSearch && matchesGender && matchesCreatedFrom && matchesCreatedTo;
     });
-  }, [patients, searchText, genderFilter]);
+  }, [patients, searchText, genderFilter, dateCreatedFrom, dateCreatedTo]);
 
   const totalPages =
     filteredPatients.length === 0
@@ -198,8 +190,10 @@ export default function RecepRecords() {
   async function fetchPatients() {
     try {
       const data = await listPatients();
+      console.log('Patient API Response:', data);
       setPatients(normalizePatients(data));
-    } catch {
+    } catch (error) {
+      console.error('Failed to fetch patients:', error);
       setPatients([]);
     }
   }
@@ -239,13 +233,7 @@ export default function RecepRecords() {
   }, []);
 
   useEffect(() => {
-    const modalOpen =
-      showLogoutModal ||
-      showDetailsModal ||
-      showEditModal ||
-      showEditCloseModal ||
-      showEditConfirmModal ||
-      showExportModal;
+    const modalOpen = showLogoutModal || showDetailsModal || showEditModal || showEditCloseModal || showEditConfirmModal || showExportModal;
 
     document.body.style.overflow = modalOpen ? 'hidden' : '';
 
@@ -294,7 +282,7 @@ export default function RecepRecords() {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchText, genderFilter]);
+  }, [searchText, genderFilter, dateCreatedFrom, dateCreatedTo]);
 
   useEffect(() => {
     setCurrentPage((page) => fixPage(page, totalPages));
@@ -330,15 +318,9 @@ export default function RecepRecords() {
 
     const sourcePatient = patient || {};
     const contactFormValue = getContactFormValue(sourcePatient.contactNumber);
-    const emergencyContactFormValue = getContactFormValue(
-      sourcePatient.emergencyContactNumber
-    );
-    const infoId =
-      sourcePatient.infoId ||
-      sourcePatient.userInfoId ||
-      sourcePatient.user_id ||
-      sourcePatient.id ||
-      '';
+    const emergencyContactFormValue = getContactFormValue(sourcePatient.emergencyContactNumber);
+
+    const infoId = sourcePatient.infoId || sourcePatient.userInfoId || sourcePatient.user_id || sourcePatient.id || '';
 
     setEditPatient({
       ...sourcePatient,
@@ -348,22 +330,12 @@ export default function RecepRecords() {
       lastName: sourcePatient.lastName || '',
       email: sourcePatient.email || '',
       dateOfBirth: toDateInputValue(sourcePatient.dateOfBirth),
-      age:
-        calculateAge(toDateInputValue(sourcePatient.dateOfBirth)) ||
-        sourcePatient.age ||
-        '',
+      age: calculateAge(toDateInputValue(sourcePatient.dateOfBirth)) || sourcePatient.age || '',
       gender: sourcePatient.gender || '',
       contactCountry: contactFormValue.country,
       emergencyContactCountry: emergencyContactFormValue.country,
       contactNumber: contactFormValue.number,
-      fullName: [
-        sourcePatient.firstName,
-        sourcePatient.middleName,
-        sourcePatient.lastName,
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .trim(),
+      fullName: [sourcePatient.firstName, sourcePatient.middleName, sourcePatient.lastName].filter(Boolean).join(' ').trim(),
       address: sourcePatient.address || '',
       nationality: sourcePatient.nationality || '',
       occupation: sourcePatient.occupation || '',
@@ -429,24 +401,16 @@ export default function RecepRecords() {
       }
 
       const nameParts = splitFullName(profile.full_name || '');
-      const profileContactValue = getContactFormValue(
-        profile.contact_number || ''
-      );
-      const profileEmergencyContactValue = getContactFormValue(
-        profile.emergency_contact_number || ''
-      );
+      const profileContactValue = getContactFormValue(profile.contact_number || '');
+      const profileEmergencyContactValue = getContactFormValue(profile.emergency_contact_number || '');
 
       setEditPatient((current) => ({
         ...(current || {}),
         infoId: patientId,
         fullName: profile.full_name || current?.fullName || '',
         email: profile.email || current?.email || '',
-        contactNumber: profile.contact_number
-          ? profileContactValue.number
-          : current?.contactNumber || '',
-        contactCountry: profile.contact_number
-          ? profileContactValue.country
-          : current?.contactCountry || 'PH',
+        contactNumber: profile.contact_number ? profileContactValue.number : current?.contactNumber || '',
+        contactCountry: profile.contact_number ? profileContactValue.country : current?.contactCountry || 'PH',
         address: profile.address || current?.address || '',
         dateOfBirth: toDateInputValue(profile.birthday || current?.dateOfBirth),
         age: profile.age || calculateAge(profile.birthday || current?.dateOfBirth) || current?.age || '',
@@ -457,16 +421,10 @@ export default function RecepRecords() {
         nationality: profile.nationality || current?.nationality || '',
         occupation: profile.occupation || current?.occupation || '',
         civilStatus: profile.civil_status || current?.civilStatus || '',
-        emergencyContactName:
-          profile.emergency_contact_name || current?.emergencyContactName || '',
-        emergencyContactNumber: profile.emergency_contact_number
-          ? profileEmergencyContactValue.number
-          : current?.emergencyContactNumber || '',
-        emergencyContactCountry: profile.emergency_contact_number
-          ? profileEmergencyContactValue.country
-          : current?.emergencyContactCountry || 'PH',
-        medicalConditions:
-          profile.medical_conditions || current?.medicalConditions || '',
+        emergencyContactName: profile.emergency_contact_name || current?.emergencyContactName || '',
+        emergencyContactNumber: profile.emergency_contact_number ? profileEmergencyContactValue.number : current?.emergencyContactNumber || '',
+        emergencyContactCountry: profile.emergency_contact_number ? profileEmergencyContactValue.country : current?.emergencyContactCountry || 'PH',
+        medicalConditions: profile.medical_conditions || current?.medicalConditions || '',
         allergies: profile.allergies || current?.allergies || '',
         medications: profile.medications || current?.medications || '',
         dentalHistory: profile.dental_history || current?.dentalHistory || '',
@@ -485,13 +443,7 @@ export default function RecepRecords() {
       return '';
     }
 
-    const nameFields = [
-      'firstName',
-      'middleName',
-      'lastName',
-      'occupation',
-      'emergencyContactName',
-    ];
+    const nameFields = ['firstName', 'middleName', 'lastName', 'occupation', 'emergencyContactName'];
 
     if (nameFields.includes(field) && !/^[A-Za-zÀ-ÿ\s'-]+$/.test(stringValue)) {
       return 'This field must contain letters, spaces, apostrophes, and hyphens only.';
@@ -544,34 +496,16 @@ export default function RecepRecords() {
 
   function handleEditPhoneChange(field, phone, countryData) {
     const rawValue = String(phone || '').trim();
-    const countryField =
-      field === 'emergencyContactNumber'
-        ? 'emergencyContactCountry'
-        : 'contactCountry';
-    const currentCountry =
-      field === 'emergencyContactNumber'
-        ? editPatient?.emergencyContactCountry
-        : editPatient?.contactCountry;
-    const countryCode = String(
-      countryData?.countryCode || currentCountry || 'PH'
-    ).toUpperCase();
+    const countryField = field === 'emergencyContactNumber' ? 'emergencyContactCountry' : 'contactCountry';
+    const currentCountry = field === 'emergencyContactNumber' ? editPatient?.emergencyContactCountry : editPatient?.contactCountry;
+    const countryCode = String(countryData?.countryCode || currentCountry || 'PH').toUpperCase();
     const nextValue = rawValue.replace(/\D/g, '');
 
-    setEditPatient((current) => ({
-      ...current,
-      [field]: nextValue,
-      [countryField]: countryCode,
-    }));
+    setEditPatient((current) => ({ ...current, [field]: nextValue, [countryField]: countryCode }));
 
-    const error =
-      field === 'emergencyContactNumber' && !nextValue
-        ? ''
-        : validatePhoneNumber(nextValue, countryCode);
+    const error = field === 'emergencyContactNumber' && !nextValue ? '' : validatePhoneNumber(nextValue, countryCode);
 
-    setEditErrors((current) => ({
-      ...current,
-      [field]: error,
-    }));
+    setEditErrors((current) => ({ ...current, [field]: error }));
   }
 
   function validateEditPatient() {
@@ -628,10 +562,7 @@ export default function RecepRecords() {
     }
 
     if (editPatient.emergencyContactNumber) {
-      const emergencyError = validatePhoneNumber(
-        editPatient.emergencyContactNumber,
-        editPatient.emergencyContactCountry || 'PH'
-      );
+      const emergencyError = validatePhoneNumber(editPatient.emergencyContactNumber, editPatient.emergencyContactCountry || 'PH');
 
       if (emergencyError) {
         nextErrors.emergencyContactNumber = emergencyError;
@@ -655,14 +586,7 @@ export default function RecepRecords() {
       return [];
     }
 
-    const fullName = [
-      editPatient.firstName,
-      editPatient.middleName,
-      editPatient.lastName,
-    ]
-      .filter(Boolean)
-      .join(' ')
-      .trim();
+    const fullName = [editPatient.firstName, editPatient.middleName, editPatient.lastName].filter(Boolean).join(' ').trim();
 
     return [
       ['Full Name', fullName],
@@ -673,24 +597,13 @@ export default function RecepRecords() {
       ['Age', calculateAge(editPatient.dateOfBirth) || editPatient.age],
       ['Gender', editPatient.gender],
       ['Email', editPatient.email],
-      [
-        'Contact Number',
-        normalizePhoneNumber(editPatient.contactNumber, editPatient.contactCountry || 'PH'),
-      ],
+      ['Contact Number', normalizePhoneNumber(editPatient.contactNumber, editPatient.contactCountry || 'PH')],
       ['Address', editPatient.address],
       ['Nationality', editPatient.nationality],
       ['Occupation', editPatient.occupation],
       ['Civil Status', editPatient.civilStatus],
       ['Emergency Contact Name', editPatient.emergencyContactName],
-      [
-        'Emergency Contact Number',
-        editPatient.emergencyContactNumber
-          ? normalizePhoneNumber(
-              editPatient.emergencyContactNumber,
-              editPatient.emergencyContactCountry || 'PH'
-            )
-          : '',
-      ],
+      ['Emergency Contact Number', editPatient.emergencyContactNumber ? normalizePhoneNumber(editPatient.emergencyContactNumber, editPatient.emergencyContactCountry || 'PH') : ''],
       ['Dental History', editPatient.dentalHistory],
       ['Medical Conditions', editPatient.medicalConditions],
       ['Allergies', editPatient.allergies],
@@ -715,59 +628,35 @@ export default function RecepRecords() {
       return;
     }
 
-    try {
-      const fullName = [
-        editPatient.firstName,
-        editPatient.middleName,
-        editPatient.lastName,
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .trim();
+  try {
+    const fullName = [editPatient.firstName, editPatient.middleName, editPatient.lastName].filter(Boolean).join(' ').trim();
 
-      const saved = await updateStaffPatientProfile(editPatient.infoId, {
-        full_name: fullName,
-        email: editPatient.email,
-        contact_number: normalizePhoneNumber(
-          editPatient.contactNumber,
-          editPatient.contactCountry || 'PH'
-        ),
-        birthday: editPatient.dateOfBirth,
-        age: calculateAge(editPatient.dateOfBirth) || editPatient.age,
-        sex: editPatient.gender,
-        address: editPatient.address || 'Not provided',
-        nationality: editPatient.nationality || '',
-        occupation: editPatient.occupation || '',
-        civil_status: editPatient.civilStatus || '',
-        emergency_contact_name: editPatient.emergencyContactName || '',
-        emergency_contact_number: editPatient.emergencyContactNumber
-          ? normalizePhoneNumber(
-              editPatient.emergencyContactNumber,
-              editPatient.emergencyContactCountry || 'PH'
-            )
-          : '',
-        medical_conditions: editPatient.medicalConditions || '',
-        allergies: editPatient.allergies || '',
-        medications: editPatient.medications || '',
-        dental_history: editPatient.dentalHistory || '',
-      });
+    const saved = await updateStaffPatientProfile(editPatient.infoId, {
+      full_name: fullName,
+      email: editPatient.email,
+      contact_number: normalizePhoneNumber(editPatient.contactNumber, editPatient.contactCountry || 'PH'),
+      birthday: editPatient.dateOfBirth,
+      age: calculateAge(editPatient.dateOfBirth) || editPatient.age,
+      sex: editPatient.gender,
+      address: editPatient.address || 'Not provided',
+      nationality: editPatient.nationality || '',
+      occupation: editPatient.occupation || '',
+      civil_status: editPatient.civilStatus || '',
+      emergency_contact_name: editPatient.emergencyContactName || '',
+      emergency_contact_number: editPatient.emergencyContactNumber ? normalizePhoneNumber(editPatient.emergencyContactNumber, editPatient.emergencyContactCountry || 'PH') : '',
+      medical_conditions: editPatient.medicalConditions || '',
+      allergies: editPatient.allergies || '',
+      medications: editPatient.medications || '',
+      dental_history: editPatient.dentalHistory || '',
+    });
 
-      const [normalized] = normalizePatients([saved]);
+    const [normalized] = normalizePatients([saved]);
 
-      setPatients((currentPatients) =>
-        currentPatients.map((patient) =>
-          String(patient.infoId) === String(editPatient.infoId)
-            ? normalized
-            : patient
-        )
-      );
+    setPatients((currentPatients) => currentPatients.map((patient) => String(patient.infoId) === String(editPatient.infoId) ? normalized : patient));
 
-      if (
-        selectedPatient &&
-        String(selectedPatient.infoId) === String(editPatient.infoId)
-      ) {
-        setSelectedPatient(normalized);
-      }
+    if (selectedPatient && String(selectedPatient.infoId) === String(editPatient.infoId)) {
+      setSelectedPatient(normalized);
+    }
 
       closeEditPatient();
     } catch (err) {
@@ -782,67 +671,83 @@ export default function RecepRecords() {
     navigate('/receptionistPatientForm');
   }
 
-  function exportPatientsToCSV() {
+  async function exportPatientsToPDF() {
     if (filteredPatients.length === 0) {
       setShowExportModal(true);
       return;
     }
 
-    const headers = [
-      'Patient ID',
-      'Last Name',
-      'First Name',
-      'Middle Name',
-      'Age',
-      'Gender',
-      'Email',
-      'Contact Number',
-    ];
+    try {
+      const { jsPDF, autoTable } = await loadPdfTools();
+      const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+      const pageWidth = doc.internal.pageSize.getWidth();
+      const generatedAt = new Date();
+      const formattedDateTime = generatedAt.toLocaleString('en-PH', { dateStyle: 'long', timeStyle: 'medium' });
+      const formatRangeDate = (value) => value ? new Date(`${value}T00:00:00`).toLocaleDateString('en-PH', { year: 'numeric', month: 'long', day: 'numeric' }) : '';
+      const rangeLabel = dateCreatedFrom && dateCreatedTo ? `${formatRangeDate(dateCreatedFrom)} to ${formatRangeDate(dateCreatedTo)}` : dateCreatedFrom ? `From ${formatRangeDate(dateCreatedFrom)} onward` : dateCreatedTo ? `Up to ${formatRangeDate(dateCreatedTo)}` : 'All creation dates (all months and years)';
+      const genderLabel = genderFilter === 'all' ? 'All Patients' : `${genderFilter.charAt(0).toUpperCase()}${genderFilter.slice(1)} Patients`;
 
-    const rows = filteredPatients.map((patient) => [
-      patient.id,
-      patient.lastName || 'N/A',
-      patient.firstName || 'N/A',
-      patient.middleName || 'N/A',
-      patient.age || 'N/A',
-      patient.gender || 'N/A',
-      patient.email || 'N/A',
-      patient.contactNumber || 'N/A',
-    ]);
+      try {
+        const logo = await loadReportLogo(clinicLogo);
+        doc.addImage(logo, 'PNG', 14, 10, 23, 23);
+      } catch (logoError) {
+        console.warn('Clinic logo could not be added to the PDF:', logoError);
+      }
 
-    const csv = [];
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(17);
+      doc.setTextColor(212, 175, 55);
+      doc.text('SMILE EMPRESS DENTAL HUB', 43, 17);
+      doc.setFontSize(11);
+      doc.setTextColor(120, 94, 42);
+      doc.text('PATIENT RECORDS', 43, 24);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9);
+      doc.setTextColor(80, 80, 80);
+      doc.text(`Exported by: ${receptionistName}`, 43, 32);
+      doc.text(`Date and Time: ${formattedDateTime}`, 43, 38);
+      doc.text(`Date Created Range: ${rangeLabel}`, 14, 45);
+      doc.text(`Gender Filter: ${genderLabel}`, 14, 51);
+      doc.text(`Total Records: ${filteredPatients.length}`, pageWidth - 14, 51, { align: 'right' });
 
-    csv.push(['Smile Empress Dental Hub']);
-    csv.push(['Receptionist Patient Records']);
-    csv.push(['Generated Date', new Date().toLocaleString('en-PH')]);
-    csv.push(['Generated By', receptionistName]);
-    csv.push([
-      'Gender Filter',
-      genderFilter === 'all' ? 'All Patients' : genderFilter,
-    ]);
-    csv.push([]);
-    csv.push(headers);
-    rows.forEach((row) => csv.push(row));
+      autoTable(doc, {
+        startY: 57,
+        head: [['Patient ID', 'Last Name', 'First Name', 'Middle Name', 'Age', 'Gender', 'Email', 'Contact Number', 'Date Created']],
+        body: filteredPatients.map((patient) => [
+          patient.id || 'N/A',
+          patient.lastName || 'N/A',
+          patient.firstName || 'N/A',
+          patient.middleName || 'N/A',
+          patient.age || 'N/A',
+          patient.gender || 'N/A',
+          patient.email || 'N/A',
+          patient.contactNumber || 'N/A',
+          patient.dateCreated || 'N/A',
+        ]),
+        theme: 'grid',
+        styles: { font: 'helvetica', fontSize: 8, cellPadding: 4, textColor: [55, 45, 35], lineColor: [226, 211, 174], lineWidth: 0.2, fillColor: [255, 255, 255] },
+        headStyles: { fillColor: [212, 175, 55], textColor: [59, 21, 37], fontStyle: 'bold', lineColor: [184, 145, 35], lineWidth: 0.5 },
+        alternateRowStyles: { fillColor: [255, 255, 255] },
+        columnStyles: { 0: { cellWidth: 22 }, 1: { cellWidth: 27 }, 2: { cellWidth: 27 }, 3: { cellWidth: 27 }, 4: { cellWidth: 13 }, 5: { cellWidth: 18 }, 6: { cellWidth: 48 }, 7: { cellWidth: 35 }, 8: { cellWidth: 32 } },
+        margin: { left: 14, right: 14 },
+        didDrawPage: () => {
+          const pageHeight = doc.internal.pageSize.getHeight();
+          doc.setDrawColor(212, 175, 55);
+          doc.setLineWidth(0.5);
+          doc.line(14, pageHeight - 13, pageWidth - 14, pageHeight - 13);
+          doc.setFontSize(8);
+          doc.setTextColor(120, 94, 42);
+          doc.text('Smile Empress Dental Hub | Patient Records Report', 14, pageHeight - 7);
+          doc.text(`Page ${doc.internal.getNumberOfPages()}`, pageWidth - 14, pageHeight - 7, { align: 'right' });
+        },
+      });
 
-    const csvContent =
-      '\uFEFF' +
-      csv.map((row) => row.map(formatCSVValue).join(',')).join('\n');
-
-    const blob = new Blob([csvContent], {
-      type: 'text/csv;charset=utf-8;',
-    });
-
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-
-    link.href = url;
-    link.download = 'receptionist_patient_records.csv';
-
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-
-    URL.revokeObjectURL(url);
+      const fileDate = generatedAt.toISOString().slice(0, 10);
+      doc.save(`Smile_Empress_Patient_Records_${fileDate}.pdf`);
+    } catch (error) {
+      console.error('PDF export failed:', error);
+      window.alert('Unable to export the PDF. Please try again.');
+    }
   }
 
   async function exportPatientToPDF(patient) {
@@ -875,13 +780,9 @@ export default function RecepRecords() {
           nationality: profile.nationality || patient.nationality,
           occupation: profile.occupation || patient.occupation,
           civilStatus: profile.civil_status || patient.civilStatus,
-          emergencyContactName:
-            profile.emergency_contact_name || patient.emergencyContactName,
-          emergencyContactNumber:
-            profile.emergency_contact_number ||
-            patient.emergencyContactNumber,
-          medicalConditions:
-            profile.medical_conditions || patient.medicalConditions,
+          emergencyContactName: profile.emergency_contact_name || patient.emergencyContactName,
+          emergencyContactNumber: profile.emergency_contact_number || patient.emergencyContactNumber,
+          medicalConditions: profile.medical_conditions || patient.medicalConditions,
           allergies: profile.allergies || patient.allergies,
           medications: profile.medications || patient.medications,
           dentalHistory: profile.dental_history || patient.dentalHistory,
@@ -1212,6 +1113,22 @@ export default function RecepRecords() {
     doc.save(`${safeValue(fullPatient.id)}_patient_record.pdf`);
   }
 
+  function formatDateDisplay(value) {
+    const normalizedDate = toDateInputValue(value);
+    if (!normalizedDate) return '-';
+
+    const [year, month, day] = normalizedDate.split('-').map(Number);
+    const date = new Date(year, month - 1, day);
+
+    if (Number.isNaN(date.getTime())) return '-';
+
+    return date.toLocaleDateString('en-PH', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+    });
+  }
+
   return (
     <div style={styles.page}>
       <aside style={styles.sidebar}>
@@ -1221,64 +1138,38 @@ export default function RecepRecords() {
 
         <nav style={styles.menu}>
           <Link to="/receptionist" style={styles.menuItem}>
-            <i
-              className="fi fi-rr-chart-histogram"
-              style={styles.menuItemIcon}
-            ></i>
+            <i className="fi fi-rr-chart-histogram" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Dashboard</span>
           </Link>
-
           <Link to="/receptionistAppointments" style={styles.menuItem}>
-            <i
-              className="fi fi-rr-calendar-clock"
-              style={styles.menuItemIcon}
-            ></i>
+            <i className="fi fi-rr-calendar-clock" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Appointment</span>
           </Link>
-
-          <Link
-            to="/receptionistRecords"
-            style={{ ...styles.menuItem, ...styles.menuItemActive }}
-          >
-            <i
-              className="fi fi-rr-clipboard-user"
-              style={styles.menuItemIcon}
-            ></i>
+          <Link to="/receptionistRecords" style={{ ...styles.menuItem, ...styles.menuItemActive }}>
+            <i className="fi fi-rr-clipboard-user" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Patient Records</span>
           </Link>
-
           <Link to="/receptionistReceipts" style={styles.menuItem}>
-            <i
-              className="fi fi-rr-file-invoice-dollar"
-              style={styles.menuItemIcon}
-            ></i>
+            <i className="fi fi-rr-file-invoice-dollar" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Receipt Verification</span>
           </Link>
-
           <Link to="/receptionistPatientAcc" style={styles.menuItem}>
             <i className="fi fi-rr-id-badge" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Patient Account</span>
           </Link>
-
           <Link to="/receptionistInventory" style={styles.menuItem}>
             <i className="fi fi-rr-boxes" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Inventory</span>
           </Link>
-
           <Link to="/receptionistMessage" style={styles.menuItem}>
-            <i
-              className="fi fi-rr-comment-alt"
-              style={styles.menuItemIcon}
-            ></i>
+            <i className="fi fi-rr-comment-alt" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Messages</span>
             <MessageUnreadBadge />
           </Link>
-
           <Link to="/receptionistInquiries" style={styles.menuItem}>
             <i className="fi fi-rr-inbox-in" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Online Inquiries</span>
           </Link>
-
           <Link to="/receptionistNotif" style={styles.menuItem}>
             <i className="fi fi-rr-bell" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Notification</span>
@@ -1287,15 +1178,8 @@ export default function RecepRecords() {
         </nav>
 
         <div style={styles.logoutSection}>
-          <button
-            type="button"
-            style={{ ...styles.menuItem, ...styles.logoutItem, width: '100%' }}
-            onClick={openLogoutModal}
-          >
-            <i
-              className="fi fi-rr-sign-out-alt"
-              style={styles.menuItemIcon}
-            ></i>
+          <button type="button" style={{ ...styles.menuItem, ...styles.logoutItem, width: '100%' }} onClick={openLogoutModal}>
+            <i className="fi fi-rr-sign-out-alt" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Logout</span>
           </button>
         </div>
@@ -1305,11 +1189,7 @@ export default function RecepRecords() {
         <header style={styles.topHeader}>
           <div style={styles.headerActions}>
             <div style={styles.profileDropdownWrapper} ref={profileMenuRef}>
-              <button
-                type="button"
-                style={styles.receptProfile}
-                onClick={() => setShowProfileMenu((prev) => !prev)}
-              >
+              <button type="button" style={styles.receptProfile} onClick={() => setShowProfileMenu((prev) => !prev)}>
                 <StaffHeaderAvatar styles={styles} />
 
                 <div style={styles.receptInfo}>
@@ -1320,11 +1200,7 @@ export default function RecepRecords() {
 
               {showProfileMenu && (
                 <div style={styles.profileDropdown}>
-                  <Link
-                    to="/receptionistProfile"
-                    style={styles.viewProfileButton}
-                    onClick={() => setShowProfileMenu(false)}
-                  >
+                  <Link to="/receptionistProfile" style={styles.viewProfileButton} onClick={() => setShowProfileMenu(false)}>
                     View Profile
                   </Link>
                 </div>
@@ -1337,49 +1213,44 @@ export default function RecepRecords() {
           <section style={styles.patientHero}>
             <div>
               <span style={styles.heroBadge}>Patient Records</span>
-
-              <h2 style={styles.heroTitle}>
-                View and update patient information records.
-              </h2>
-
-              <p style={styles.heroText}>
-                Search patient profiles, review personal details, and update
-                patient contact information.
-              </p>
+              <h2 style={styles.heroTitle}>View and update patient information records.</h2>
+              <p style={styles.heroText}>Search patient profiles, review personal details, and update patient contact information.</p>
             </div>
-
             {!isVerySmall && (
               <div style={styles.heroIcon}>
-                <i
-                  className="fi fi-rr-clipboard-user"
-                  style={styles.heroIconText}
-                ></i>
+                <i className="fi fi-rr-clipboard-user" style={styles.heroIconText}></i>
               </div>
             )}
           </section>
 
-          <section style={styles.filterCard}>
-            <div style={styles.searchBox}>
+          <section style={{ ...styles.filterCard, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 16 }}>
+            <div style={{ ...styles.searchBox, flex: '0 1 320px' }}>
               <i className="fi fi-rr-search" style={styles.searchIcon}></i>
-
-              <input
-                type="text"
-                placeholder="Search patient name or ID"
-                value={searchText}
-                onChange={(event) => setSearchText(event.target.value)}
-                style={styles.searchInput}
-              />
+              <input type="text" placeholder="Search patient name" value={searchText} onChange={(event) => setSearchText(event.target.value)} style={styles.searchInput} />
             </div>
 
-            <select
-              value={genderFilter}
-              onChange={(event) => setGenderFilter(event.target.value)}
-              style={styles.genderFilter}
-            >
-              <option value="all">All Patients</option>
-              <option value="male">Male</option>
-              <option value="female">Female</option>
-            </select>
+            <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 12 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <label style={{ color: '#5b3545', fontSize: 12, fontWeight: 600 }}>Start Date</label>
+                <input type="date" value={dateCreatedFrom} max={dateCreatedTo || undefined} onChange={(event) => setDateCreatedFrom(event.target.value)} style={{ ...styles.genderFilter, minWidth: 145 }} />
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <label style={{ color: '#5b3545', fontSize: 12, fontWeight: 600 }}>End Date</label>
+                <input type="date" value={dateCreatedTo} min={dateCreatedFrom || undefined} onChange={(event) => setDateCreatedTo(event.target.value)} style={{ ...styles.genderFilter, minWidth: 145 }} />
+              </div>
+
+              <select value={genderFilter} onChange={(event) => setGenderFilter(event.target.value)} style={styles.genderFilter}>
+                <option value="all">All Patients</option>
+                <option value="male">Male</option>
+                <option value="female">Female</option>
+              </select>
+
+              <button type="button" style={styles.addPatientBtn} onClick={handleAddPatient}>
+                <i className="fi fi-rr-user-add"></i>
+                Add Patient
+              </button>
+            </div>
           </section>
 
           <section style={styles.dashboardCard}>
@@ -1388,25 +1259,10 @@ export default function RecepRecords() {
                 <h3 style={styles.cardTitle}>Patient List</h3>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <button
-                  type="button"
-                  style={styles.addPatientBtn}
-                  onClick={handleAddPatient}
-                >
-                  <i className="fi fi-rr-user-add"></i>
-                  Add Patient
-                </button>
-
-                <button
-                  type="button"
-                  style={styles.exportCsvBtn}
-                  onClick={exportPatientsToCSV}
-                >
-                  <i className="fi fi-rr-file-csv"></i>
-                  Export CSV
-                </button>
-              </div>
+              <button type="button" style={{ ...styles.exportCsvBtn, background: 'linear-gradient(135deg, #dc2626, #991b1b)', color: '#ffffff' }} onClick={exportPatientsToPDF}>
+                <i className="fi fi-rr-file-pdf"></i>
+                Export PDF
+              </button>
             </div>
 
             <div style={styles.tableScroll}>
@@ -1419,18 +1275,14 @@ export default function RecepRecords() {
                     <th style={styles.th}>Middle Name</th>
                     <th style={styles.th}>Age</th>
                     <th style={styles.th}>Gender</th>
-                    <th style={{ ...styles.th, ...styles.actionTh }}>
-                      Action
-                    </th>
+                    <th style={styles.th}>Date Created</th>
+                    <th style={{ ...styles.th, ...styles.actionTh }}>Action</th>
                   </tr>
                 </thead>
-
                 <tbody>
                   {pagedPatients.length === 0 ? (
                     <tr>
-                      <td colSpan="7" style={styles.emptyCell}>
-                        No matching patients found.
-                      </td>
+                      <td colSpan="8" style={styles.emptyCell}>No matching patients found.</td>
                     </tr>
                   ) : (
                     pagedPatients.map((patient) => (
@@ -1441,48 +1293,13 @@ export default function RecepRecords() {
                         <td style={styles.td}>{patient.middleName || '-'}</td>
                         <td style={styles.td}>{patient.age || '-'}</td>
                         <td style={styles.td}>{patient.gender || '-'}</td>
+                        <td style={styles.td}>{patient.dateCreated ? formatDateDisplay(patient.dateCreated) : '-'}</td>
                         <td style={{ ...styles.td, ...styles.actionTd }}>
                           <div style={styles.btnGroup}>
-                            <button
-                              type="button"
-                              style={{
-                                ...styles.actionBtn,
-                                ...styles.viewBtn,
-                              }}
-                              onClick={() => openPatientDetails(patient)}
-                              title="View Patient"
-                            >
-                              View
-                            </button>
-
-                            <button
-                              type="button"
-                              style={{
-                                ...styles.actionBtn,
-                                ...styles.editBtn,
-                              }}
-                              onClick={(event) =>
-                                openEditPatient(patient, event)
-                              }
-                              title="Edit Patient"
-                            >
-                              Edit
-                            </button>
-
-                            <button
-                              type="button"
-                              style={{
-                                ...styles.actionBtn,
-                                ...styles.pdfBtn,
-                              }}
-                              onClick={() => exportPatientToPDF(patient)}
-                              title="Export PDF"
-                            >
-                              <i
-                                className="fi fi-rr-file-pdf"
-                                style={styles.pdfBtnIcon}
-                              ></i>
-                              PDF
+                            <button type="button" style={{ ...styles.actionBtn, ...styles.viewBtn }} onClick={() => openPatientDetails(patient)} title="View Patient">View</button>
+                            <button type="button" style={{ ...styles.actionBtn, ...styles.editBtn }} onClick={(event) => openEditPatient(patient, event)} title="Edit Patient">Edit</button>
+                            <button type="button" style={{ ...styles.actionBtn, ...styles.pdfBtn }} onClick={() => exportPatientToPDF(patient)} title="Export PDF">
+                              <i className="fi fi-rr-file-pdf" style={styles.pdfBtnIcon}></i> PDF
                             </button>
                           </div>
                         </td>
@@ -1493,477 +1310,160 @@ export default function RecepRecords() {
               </table>
             </div>
 
-            <Pagination
-              styles={styles}
-              page={currentPage}
-              totalPages={totalPages}
-              onPrev={() => setCurrentPage((page) => Math.max(page - 1, 1))}
-              onNext={() =>
-                setCurrentPage((page) => Math.min(page + 1, totalPages))
-              }
-            />
+            <Pagination styles={styles} page={currentPage} totalPages={totalPages} totalRecords={filteredPatients.length} rowsPerPage={rowsPerPage} onPrev={() => setCurrentPage((page) => Math.max(page - 1, 1))} onNext={() => setCurrentPage((page) => Math.min(page + 1, totalPages))} />
           </section>
         </main>
       </div>
 
       {showEditModal && editPatient && (
-        <div
-          style={styles.modal}
-          onClick={(event) => handleModalOverlayClick(event, openEditCloseModal)}
-        >
-          <form
-            style={{ ...styles.modalContent, ...styles.largeModal }}
-            onClick={(event) => event.stopPropagation()}
-            onSubmit={handleEditSubmit}
-          >
+        <div style={styles.modal} onClick={(event) => handleModalOverlayClick(event, openEditCloseModal)}>
+          <form style={{ ...styles.modalContent, ...styles.largeModal }} onClick={(event) => event.stopPropagation()} onSubmit={handleEditSubmit}>
             <div style={styles.modalHeader}>
               <div>
                 <h2 style={styles.modalHeaderTitle}>Edit Patient</h2>
-                <p style={styles.modalHeaderText}>
-                  Add or update the patient profile details, then save the
-                  changes.
-                </p>
+                <p style={styles.modalHeaderText}>Add or update the patient profile details, then save the changes.</p>
               </div>
             </div>
 
             <div style={styles.editModalBody}>
-              {editProfileLoading && (
-                <p
-                  style={{
-                    ...styles.modalHeaderText,
-                    marginTop: 0,
-                    marginBottom: 16,
-                  }}
-                >
-                  Loading patient profile...
-                </p>
-              )}
+              {editProfileLoading && <p style={{ ...styles.modalHeaderText, marginTop: 0, marginBottom: 16 }}>Loading patient profile...</p>}
 
               <div style={styles.formGrid}>
                 <div style={styles.formSectionTitle}>Personal Information</div>
 
-              <FieldInput
-                styles={styles}
-                label="First Name"
-                value={editPatient.firstName}
-                readOnly={editModalReadOnly}
-                error={editErrors.firstName}
-                onChange={(value) => handleEditChange('firstName', value)}
-              />
+                <FieldInput styles={styles} label="First Name" value={editPatient.firstName} readOnly={editModalReadOnly} error={editErrors.firstName} onChange={(value) => handleEditChange('firstName', value)} />
+                <FieldInput styles={styles} label="Middle Name" value={editPatient.middleName} readOnly={editModalReadOnly} error={editErrors.middleName} onChange={(value) => handleEditChange('middleName', value)} />
+                <FieldInput styles={styles} label="Last Name" value={editPatient.lastName} readOnly={editModalReadOnly} error={editErrors.lastName} onChange={(value) => handleEditChange('lastName', value)} />
+                <FieldInput styles={styles} label="Date of Birth" type="date" value={editPatient.dateOfBirth} disabled={editModalReadOnly} error={editErrors.dateOfBirth} onChange={(value) => handleEditChange('dateOfBirth', value)} />
+                <FieldInput styles={styles} label="Email" type="email" value={editPatient.email} readOnly={editModalReadOnly} error={editErrors.email} onChange={(value) => handleEditChange('email', value)} />
 
-              <FieldInput
-                styles={styles}
-                label="Middle Name"
-                value={editPatient.middleName}
-                readOnly={editModalReadOnly}
-                error={editErrors.middleName}
-                onChange={(value) => handleEditChange('middleName', value)}
-              />
+                <PhoneField styles={styles} label="Contact Number" value={editPatient.contactNumber} country={editPatient.contactCountry || 'PH'} onCountryChange={(country) => handleEditPhoneChange('contactNumber', editPatient.contactNumber, { countryCode: country.toLowerCase() })} disabled={editModalReadOnly} error={editErrors.contactNumber} onChange={(phone, countryData) => handleEditPhoneChange('contactNumber', phone, countryData)} />
 
-              <FieldInput
-                styles={styles}
-                label="Last Name"
-                value={editPatient.lastName}
-                readOnly={editModalReadOnly}
-                error={editErrors.lastName}
-                onChange={(value) => handleEditChange('lastName', value)}
-              />
+                <FieldInput styles={styles} label="Age" value={editPatient.age} readOnly />
 
-              <FieldInput
-                styles={styles}
-                label="Date of Birth"
-                type="date"
-                value={editPatient.dateOfBirth}
-                disabled={editModalReadOnly}
-                error={editErrors.dateOfBirth}
-                onChange={(value) => handleEditChange('dateOfBirth', value)}
-              />
+                <div style={styles.field}>
+                  <label style={styles.fieldLabel}>Gender</label>
+                  <select value={editPatient.gender} onChange={(event) => handleEditChange('gender', event.target.value)} disabled={editModalReadOnly} style={{ ...styles.fieldInput, ...(editErrors.gender ? { borderColor: '#dc2626' } : {}) }}>
+                    <option value="">Select Gender</option>
+                    <option value="Male">Male</option>
+                    <option value="Female">Female</option>
+                  </select>
+                  {editErrors.gender && <p style={styles.fieldErrorText}>{editErrors.gender}</p>}
+                </div>
 
-              <FieldInput
-                styles={styles}
-                label="Email"
-                type="email"
-                value={editPatient.email}
-                readOnly={editModalReadOnly}
-                error={editErrors.email}
-                onChange={(value) => handleEditChange('email', value)}
-              />
+                <FieldInput styles={styles} label="Address" value={editPatient.address || ''} readOnly={editModalReadOnly} error={editErrors.address} onChange={(value) => handleEditChange('address', value)} />
 
-              <PhoneField
-                styles={styles}
-                label="Contact Number"
-                value={editPatient.contactNumber}
-                country={editPatient.contactCountry || 'PH'}
-                onCountryChange={(country) =>
-                  handleEditPhoneChange('contactNumber', editPatient.contactNumber, {
-                    countryCode: country.toLowerCase(),
-                  })
-                }
-                disabled={editModalReadOnly}
-                error={editErrors.contactNumber}
-                onChange={(phone, countryData) =>
-                  handleEditPhoneChange('contactNumber', phone, countryData)
-                }
-              />
+                <div style={styles.field}>
+                  <label style={styles.fieldLabel}>Nationality</label>
+                  <select value={editPatient.nationality || ''} onChange={(event) => handleEditChange('nationality', event.target.value)} disabled={editModalReadOnly} style={{ ...styles.fieldInput, ...(editErrors.nationality ? { borderColor: '#dc2626' } : {}) }}>
+                    <option value="">Select Nationality</option>
+                    {NATIONALITY_OPTIONS.map((option) => <option key={option} value={option}>{option}</option>)}
+                  </select>
+                  {editErrors.nationality && <p style={styles.fieldErrorText}>{editErrors.nationality}</p>}
+                </div>
 
-              <FieldInput
-                styles={styles}
-                label="Age"
-                value={editPatient.age}
-                readOnly
-              />
+                <FieldInput styles={styles} label="Occupation" value={editPatient.occupation || ''} readOnly={editModalReadOnly} error={editErrors.occupation} onChange={(value) => handleEditChange('occupation', value)} />
 
-              <div style={styles.field}>
-                <label style={styles.fieldLabel}>Gender</label>
-                <select
-                  value={editPatient.gender}
-                  onChange={(event) =>
-                    handleEditChange('gender', event.target.value)
-                  }
-                  disabled={editModalReadOnly}
-                  style={{
-                    ...styles.fieldInput,
-                    ...(editErrors.gender ? { borderColor: '#dc2626' } : {}),
-                  }}
-                >
-                  <option value="">Select Gender</option>
-                  <option value="Male">Male</option>
-                  <option value="Female">Female</option>
-                </select>
+                <div style={styles.field}>
+                  <label style={styles.fieldLabel}>Civil Status</label>
+                  <select value={editPatient.civilStatus || ''} onChange={(event) => handleEditChange('civilStatus', event.target.value)} disabled={editModalReadOnly} style={{ ...styles.fieldInput, ...(editErrors.civilStatus ? { borderColor: '#dc2626' } : {}) }}>
+                    <option value="">Select Civil Status</option>
+                    {CIVIL_STATUS_OPTIONS.map((option) => <option key={option} value={option}>{option}</option>)}
+                  </select>
+                  {editErrors.civilStatus && <p style={styles.fieldErrorText}>{editErrors.civilStatus}</p>}
+                </div>
 
-                {editErrors.gender && (
-                  <p style={styles.fieldErrorText}>{editErrors.gender}</p>
-                )}
-              </div>
+                <FieldInput styles={styles} label="Emergency Contact Name" value={editPatient.emergencyContactName || ''} readOnly={editModalReadOnly} error={editErrors.emergencyContactName} onChange={(value) => handleEditChange('emergencyContactName', value)} />
 
-              <FieldInput
-                styles={styles}
-                label="Address"
-                value={editPatient.address || ''}
-                readOnly={editModalReadOnly}
-                error={editErrors.address}
-                onChange={(value) => handleEditChange('address', value)}
-              />
+                <PhoneField styles={styles} label="Emergency Contact Number" value={editPatient.emergencyContactNumber || ''} country={editPatient.emergencyContactCountry || 'PH'} onCountryChange={(country) => handleEditPhoneChange('emergencyContactNumber', editPatient.emergencyContactNumber, { countryCode: country.toLowerCase() })} disabled={editModalReadOnly} error={editErrors.emergencyContactNumber} onChange={(phone, countryData) => handleEditPhoneChange('emergencyContactNumber', phone, countryData)} />
 
-              <div style={styles.field}>
-                <label style={styles.fieldLabel}>Nationality</label>
-                <select
-                  value={editPatient.nationality || ''}
-                  onChange={(event) =>
-                    handleEditChange('nationality', event.target.value)
-                  }
-                  disabled={editModalReadOnly}
-                  style={{
-                    ...styles.fieldInput,
-                    ...(editErrors.nationality
-                      ? { borderColor: '#dc2626' }
-                      : {}),
-                  }}
-                >
-                  <option value="">Select Nationality</option>
+                <div style={styles.formSectionTitle}>Medical Assessment</div>
+                <TextAreaField styles={styles} label="Dental History" value={editPatient.dentalHistory || ''} readOnly={editModalReadOnly} onChange={(value) => handleEditChange('dentalHistory', value)} />
 
-                  {NATIONALITY_OPTIONS.map((option) => (
-                    <option key={option} value={option}>
-                      {option}
-                    </option>
-                  ))}
-                </select>
-
-                {editErrors.nationality && (
-                  <p style={styles.fieldErrorText}>
-                    {editErrors.nationality}
-                  </p>
-                )}
-              </div>
-
-              <FieldInput
-                styles={styles}
-                label="Occupation"
-                value={editPatient.occupation || ''}
-                readOnly={editModalReadOnly}
-                error={editErrors.occupation}
-                onChange={(value) => handleEditChange('occupation', value)}
-              />
-
-              <div style={styles.field}>
-                <label style={styles.fieldLabel}>Civil Status</label>
-                <select
-                  value={editPatient.civilStatus || ''}
-                  onChange={(event) =>
-                    handleEditChange('civilStatus', event.target.value)
-                  }
-                  disabled={editModalReadOnly}
-                  style={{
-                    ...styles.fieldInput,
-                    ...(editErrors.civilStatus
-                      ? { borderColor: '#dc2626' }
-                      : {}),
-                  }}
-                >
-                  <option value="">Select Civil Status</option>
-
-                  {CIVIL_STATUS_OPTIONS.map((option) => (
-                    <option key={option} value={option}>
-                      {option}
-                    </option>
-                  ))}
-                </select>
-
-                {editErrors.civilStatus && (
-                  <p style={styles.fieldErrorText}>
-                    {editErrors.civilStatus}
-                  </p>
-                )}
-              </div>
-
-              <FieldInput
-                styles={styles}
-                label="Emergency Contact Name"
-                value={editPatient.emergencyContactName || ''}
-                readOnly={editModalReadOnly}
-                error={editErrors.emergencyContactName}
-                onChange={(value) =>
-                  handleEditChange('emergencyContactName', value)
-                }
-              />
-
-              <PhoneField
-                styles={styles}
-                label="Emergency Contact Number"
-                value={editPatient.emergencyContactNumber || ''}
-                country={editPatient.emergencyContactCountry || 'PH'}
-                onCountryChange={(country) =>
-                  handleEditPhoneChange(
-                    'emergencyContactNumber',
-                    editPatient.emergencyContactNumber,
-                    { countryCode: country.toLowerCase() }
-                  )
-                }
-                disabled={editModalReadOnly}
-                error={editErrors.emergencyContactNumber}
-                onChange={(phone, countryData) =>
-                  handleEditPhoneChange(
-                    'emergencyContactNumber',
-                    phone,
-                    countryData
-                  )
-                }
-              />
-
-              <div style={styles.formSectionTitle}>Medical Assessment</div>
-
-              <TextAreaField
-                styles={styles}
-                label="Dental History"
-                value={editPatient.dentalHistory || ''}
-                readOnly={editModalReadOnly}
-                onChange={(value) => handleEditChange('dentalHistory', value)}
-              />
-
-              <div style={styles.formSectionTitle}>Health Condition</div>
-
-              <TextAreaField
-                styles={styles}
-                label="Medical Conditions"
-                value={editPatient.medicalConditions || ''}
-                readOnly={editModalReadOnly}
-                onChange={(value) =>
-                  handleEditChange('medicalConditions', value)
-                }
-              />
-
-              <TextAreaField
-                styles={styles}
-                label="Allergies"
-                value={editPatient.allergies || ''}
-                readOnly={editModalReadOnly}
-                onChange={(value) => handleEditChange('allergies', value)}
-              />
-
-                <TextAreaField
-                  styles={styles}
-                  label="Medications"
-                  value={editPatient.medications || ''}
-                  readOnly={editModalReadOnly}
-                  onChange={(value) => handleEditChange('medications', value)}
-                />
+                <div style={styles.formSectionTitle}>Health Condition</div>
+                <TextAreaField styles={styles} label="Medical Conditions" value={editPatient.medicalConditions || ''} readOnly={editModalReadOnly} onChange={(value) => handleEditChange('medicalConditions', value)} />
+                <TextAreaField styles={styles} label="Allergies" value={editPatient.allergies || ''} readOnly={editModalReadOnly} onChange={(value) => handleEditChange('allergies', value)} />
+                <TextAreaField styles={styles} label="Medications" value={editPatient.medications || ''} readOnly={editModalReadOnly} onChange={(value) => handleEditChange('medications', value)} />
               </div>
             </div>
 
             <div style={styles.editModalActions}>
-              <button
-                type="button"
-                style={styles.cancelModalBtn}
-                onClick={openEditCloseModal}
-              >
-                Close
-              </button>
-
-              <button type="submit" style={styles.saveBtn}>
-                Save
-              </button>
+              <button type="button" style={styles.cancelModalBtn} onClick={openEditCloseModal}>Close</button>
+              <button type="submit" style={styles.saveBtn}>Save</button>
             </div>
           </form>
         </div>
       )}
 
       {showEditCloseModal && (
-        <div
-          style={styles.modal}
-          onClick={(event) => handleModalOverlayClick(event, closeEditCloseModal)}
-        >
+        <div style={styles.modal} onClick={(event) => handleModalOverlayClick(event, closeEditCloseModal)}>
           <div style={{ ...styles.modalContent, ...styles.smallModal }}>
             <div style={styles.modalIcon}>
               <i className="fi fi-rr-exclamation" style={styles.modalIconText}></i>
             </div>
-
             <h2 style={styles.modalTitle}>Close Patient Details</h2>
-            <p style={styles.modalText}>
-              Are you sure you want to close the details for this patient?
-            </p>
-
+            <p style={styles.modalText}>Are you sure you want to close the details for this patient?</p>
             <div style={{ ...styles.modalActions, ...styles.centerActions }}>
-              <button
-                type="button"
-                style={styles.cancelModalBtn}
-                onClick={closeEditCloseModal}
-              >
-                No
-              </button>
-
-              <button
-                type="button"
-                style={styles.logoutBtn}
-                onClick={closeEditPatient}
-              >
-                Yes, Close
-              </button>
+              <button type="button" style={styles.cancelModalBtn} onClick={closeEditCloseModal}>No</button>
+              <button type="button" style={styles.logoutBtn} onClick={closeEditPatient}>Yes, Close</button>
             </div>
           </div>
         </div>
       )}
 
       {showEditConfirmModal && (
-        <div
-          style={styles.modal}
-          onClick={(event) => handleModalOverlayClick(event, closeEditConfirmModal)}
-        >
-          <div
-            style={
-              editModalReadOnly
-                ? { ...styles.modalContent, ...styles.smallModal }
-                : { ...styles.modalContent, ...styles.saveConfirmModal }
-            }
-          >
+        <div style={styles.modal} onClick={(event) => handleModalOverlayClick(event, closeEditConfirmModal)}>
+          <div style={editModalReadOnly ? { ...styles.modalContent, ...styles.smallModal } : { ...styles.modalContent, ...styles.saveConfirmModal }}>
             <div style={{ ...styles.modalIcon, ...styles.editConfirmIcon }}>
-              <i
-                className={editModalReadOnly ? 'fi fi-rr-edit' : 'fi fi-rr-disk'}
-                style={styles.modalIconText}
-              ></i>
+              <i className={editModalReadOnly ? 'fi fi-rr-edit' : 'fi fi-rr-disk'} style={styles.modalIconText}></i>
             </div>
-
-            <h2 style={styles.modalTitle}>
-              {editModalReadOnly ? 'Edit Patient Details' : 'Update Patient Details'}
-            </h2>
-            <p style={styles.modalText}>
-              {editModalReadOnly
-                ? 'Are you sure you want to edit the details for this patient?'
-                : 'Please review the patient information before saving.'}
-            </p>
+            <h2 style={styles.modalTitle}>{editModalReadOnly ? 'Edit Patient Details' : 'Update Patient Details'}</h2>
+            <p style={styles.modalText}>{editModalReadOnly ? 'Are you sure you want to edit the details for this patient?' : 'Please review the patient information before saving.'}</p>
 
             {!editModalReadOnly && (
               <div style={styles.saveDetailsList}>
                 {getPatientSaveDetails().map((detail) => (
                   <div key={detail.key} style={styles.saveDetailRow}>
                     <span style={styles.saveDetailLabel}>{detail.label}</span>
-                    <strong style={styles.saveDetailValue}>
-                      {detail.value}
-                    </strong>
+                    <strong style={styles.saveDetailValue}>{detail.value}</strong>
                   </div>
                 ))}
               </div>
             )}
 
             <div style={{ ...styles.modalActions, ...styles.centerActions }}>
-              <button
-                type="button"
-                style={styles.cancelModalBtn}
-                onClick={closeEditConfirmModal}
-              >
-                Cancel
-              </button>
-
-              <button
-                type="button"
-                style={styles.saveBtn}
-                onClick={editModalReadOnly ? confirmEnableEditMode : savePatientChanges}
-              >
-                {editModalReadOnly ? 'Edit' : 'Save Changes'}
-              </button>
+              <button type="button" style={styles.cancelModalBtn} onClick={closeEditConfirmModal}>Cancel</button>
+              <button type="button" style={styles.saveBtn} onClick={editModalReadOnly ? confirmEnableEditMode : savePatientChanges}>{editModalReadOnly ? 'Edit' : 'Save Changes'}</button>
             </div>
           </div>
         </div>
       )}
 
       {showExportModal && (
-        <div
-          style={styles.exportModalOverlay}
-          onClick={(event) =>
-            handleModalOverlayClick(event, () => setShowExportModal(false))
-          }
-        >
+        <div style={styles.exportModalOverlay} onClick={(event) => handleModalOverlayClick(event, () => setShowExportModal(false))}>
           <div style={styles.exportModalContent}>
             <h2 style={styles.exportModalTitle}>No Patient Records</h2>
-
             <div style={styles.exportModalDivider}></div>
-
-            <p style={styles.exportModalText}>
-              No patient records available to export.
-            </p>
-
-            <button
-              type="button"
-              style={styles.exportModalButton}
-              onClick={() => setShowExportModal(false)}
-            >
-              Okay
-            </button>
+            <p style={styles.exportModalText}>No patient records available to export.</p>
+            
+            <button type="button" style={styles.exportModalButton} onClick={() => setShowExportModal(false)}>Okay</button>
           </div>
         </div>
       )}
 
       {showLogoutModal && (
-        <div
-          style={styles.modal}
-          onClick={(event) => handleModalOverlayClick(event, closeLogoutModal)}
-        >
+        <div style={styles.modal} onClick={(event) => handleModalOverlayClick(event, closeLogoutModal)}>
           <div style={{ ...styles.modalContent, ...styles.smallModal }}>
             <div style={styles.modalIcon}>
-              <i
-                className="fi fi-rr-sign-out-alt"
-                style={styles.modalIconText}
-              ></i>
+              <i className="fi fi-rr-sign-out-alt" style={styles.modalIconText}></i>
             </div>
-
+            
             <h2 style={styles.modalTitle}>Confirm Logout</h2>
             <p style={styles.modalText}>Are you sure you want to log out?</p>
-
+            
             <div style={{ ...styles.modalActions, ...styles.centerActions }}>
-              <button
-                type="button"
-                style={styles.cancelModalBtn}
-                onClick={closeLogoutModal}
-              >
-                Cancel
-              </button>
-
-              <button
-                type="button"
-                style={styles.logoutBtn}
-                onClick={handleLogout}
-              >
-                Logout
-              </button>
+              <button type="button" style={styles.cancelModalBtn} onClick={closeLogoutModal}>Cancel</button>
+              <button type="button" style={styles.logoutBtn} onClick={handleLogout}>Logout</button>
             </div>
           </div>
         </div>
@@ -1972,183 +1472,63 @@ export default function RecepRecords() {
   );
 }
 
-function Pagination({ styles, page, totalPages, onPrev, onNext }) {
+function Pagination({ styles, page, totalPages, totalRecords, rowsPerPage, onPrev, onNext }) {
+  const startRecord = totalRecords === 0 ? 0 : (page - 1) * rowsPerPage + 1;
+  const endRecord = Math.min(page * rowsPerPage, totalRecords);
+
   return (
-    <div style={styles.pagination}>
-      <button
-        type="button"
-        style={{ ...styles.pageBtn, ...styles.prevPageBtn,
-          ...(page <= 1 ? styles.pageBtnDisabled : {}),
-        }}
-        disabled={page <= 1}
-        onClick={onPrev}
-      >
-        Previous
-      </button>
-
-      <span style={styles.pageInfo}>Page {page} of {totalPages}</span>
-
-      <button
-        type="button"
-        style={{ ...styles.pageBtn, ...styles.nextPageBtn,
-          ...(page >= totalPages || totalPages === 0
-            ? styles.pageBtnDisabled
-            : {}),
-        }}
-        disabled={page >= totalPages || totalPages === 0}
-        onClick={onNext}
-      >
-        Next
-      </button>
+    <div style={{ ...styles.pagination, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+      <span style={{ fontSize: 13, color: '#64748b' }}>
+        Showing{' '}
+        {startRecord}
+        {' '}-{' '}
+        {endRecord}
+        {' '}of{' '}
+        {totalRecords}
+        {' '}patients
+      </span>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <button type="button" style={{ ...styles.pageBtn, ...styles.prevPageBtn, ...(page <= 1 ? styles.pageBtnDisabled : {}) }} disabled={page <= 1} onClick={onPrev}>Previous</button>
+        <span style={styles.pageInfo}>Page {page || 0} of {totalPages}</span>
+        <button type="button" style={{ ...styles.pageBtn, ...styles.nextPageBtn, ...(page >= totalPages || totalPages === 0 ? styles.pageBtnDisabled : {}) }} disabled={page >= totalPages || totalPages === 0} onClick={onNext}>Next</button>
+      </div>
     </div>
   );
 }
 
-function FieldInput({
-  styles,
-  label,
-  value,
-  onChange,
-  type = 'text',
-  readOnly = false,
-  disabled = false,
-  error = '',
-}) {
+function FieldInput({ styles, label, value, onChange, type = 'text', readOnly = false, disabled = false, error = '' }) {
   return (
     <div style={styles.field}>
       <label style={styles.fieldLabel}>{label}</label>
-
-      <input
-        type={type}
-        value={value || ''}
-        onChange={(event) => onChange?.(event.target.value)}
-        readOnly={readOnly}
-        disabled={disabled}
-        style={{
-          ...styles.fieldInput,
-          ...(error ? { borderColor: '#dc2626' } : {}),
-        }}
-      />
-
-      {error && (
-        <p
-          style={{
-            ...styles.fieldErrorText,
-            color: '#dc2626',
-          }}
-        >
-          {error}
-        </p>
-      )}
+      <input type={type} value={value || ''} onChange={(event) => onChange?.(event.target.value)} readOnly={readOnly} disabled={disabled} style={{ ...styles.fieldInput, ...(error ? { borderColor: '#dc2626' } : {}) }} />
+      {error && <p style={{ ...styles.fieldErrorText, color: '#dc2626' }}>{error}</p>}
     </div>
   );
 }
 
-function PhoneField({
-  styles,
-  label,
-  value,
-  country = 'PH',
-  onCountryChange,
-  onChange,
-  disabled = false,
-  error = '',
-}) {
+function PhoneField({ styles, label, value, country = 'PH', onCountryChange, onChange, disabled = false, error = '' }) {
   return (
     <div style={styles.field}>
-      <label style={styles.fieldLabel}>
-        {label}
-        {error && <span style={styles.fieldErrorAsterisk}>*</span>}
-      </label>
-
+      <label style={styles.fieldLabel}>{label}{error && <span style={styles.fieldErrorAsterisk}>*</span>}</label>
+      
       <div style={styles.phoneInputContainer}>
-        <select
-          value={country}
-          onChange={(event) => onCountryChange?.(event.target.value)}
-          disabled={disabled}
-          style={{
-            ...styles.phoneCountrySelect,
-            ...(disabled ? styles.phoneButtonDisabled : {}),
-            ...(error ? styles.fieldInputError : {}),
-          }}
-          aria-label={`${label} country code`}
-        >
-          {phoneCountryOptions.map((option) => (
-            <option key={option.country} value={option.country}>
-              {option.country} +{option.callingCode}
-            </option>
-          ))}
+        <select value={country} onChange={(event) => onCountryChange?.(event.target.value)} disabled={disabled} style={{ ...styles.phoneCountrySelect, ...(disabled ? styles.phoneButtonDisabled : {}), ...(error ? styles.fieldInputError : {}) }} aria-label={`${label} country code`}>
+          {phoneCountryOptions.map((option) => <option key={option.country} value={option.country}>{option.country} +{option.callingCode}</option>)}
         </select>
-
-        <input
-          type="tel"
-          value={value || ''}
-          onChange={(event) =>
-            onChange?.(event.target.value, { countryCode: country.toLowerCase() })
-          }
-          disabled={disabled}
-          placeholder="9123456789"
-          autoComplete="tel"
-          inputMode="tel"
-          maxLength={15}
-          style={{
-            ...styles.phoneInput,
-            ...(disabled ? styles.phoneButtonDisabled : {}),
-            ...(error ? styles.fieldInputError : {}),
-          }}
-        />
+        <input type="tel" value={value || ''} onChange={(event) => onChange?.(event.target.value, { countryCode: country.toLowerCase() })} disabled={disabled} placeholder="9123456789" autoComplete="tel" inputMode="tel" maxLength={15} style={{ ...styles.phoneInput, ...(disabled ? styles.phoneButtonDisabled : {}), ...(error ? styles.fieldInputError : {}) }} />
       </div>
-
-      {error && (
-        <p
-          style={{
-            ...styles.fieldErrorText,
-            color: '#dc2626',
-          }}
-        >
-          {error}
-        </p>
-      )}
+      
+      {error && <p style={{ ...styles.fieldErrorText, color: '#dc2626' }}>{error}</p>}
     </div>
   );
 }
 
-function TextAreaField({
-  styles,
-  label,
-  value,
-  onChange,
-  readOnly = false,
-  error = '',
-}) {
+function TextAreaField({ styles, label, value, onChange, readOnly = false, error = '' }) {
   return (
     <div style={styles.textAreaField}>
-      <label style={styles.fieldLabel}>
-        {label}
-        {error && <span style={styles.fieldErrorAsterisk}>*</span>}
-      </label>
-
-      <textarea
-        value={value || ''}
-        onChange={(event) => onChange?.(event.target.value)}
-        readOnly={readOnly}
-        style={{
-          ...styles.textAreaInput,
-          ...(readOnly ? styles.readOnlyInput : {}),
-          ...(error ? styles.fieldInputError : {}),
-        }}
-      />
-
-      {error && (
-        <p
-          style={{
-            ...styles.fieldErrorText,
-            color: '#dc2626',
-          }}
-        >
-          {error}
-        </p>
-      )}
+      <label style={styles.fieldLabel}>{label}{error && <span style={styles.fieldErrorAsterisk}>*</span>}</label>
+      <textarea value={value || ''} onChange={(event) => onChange?.(event.target.value)} readOnly={readOnly} style={{ ...styles.textAreaInput, ...(readOnly ? styles.readOnlyInput : {}), ...(error ? styles.fieldInputError : {}) }} />
+      {error && <p style={{ ...styles.fieldErrorText, color: '#dc2626' }}>{error}</p>}
     </div>
   );
 }
@@ -2184,10 +1564,7 @@ function getContactFormValue(value) {
   const phoneNumber = parseContactNumber(value);
 
   if (!phoneNumber) {
-    return {
-      country: 'PH',
-      number: String(value || '').replace(/\D/g, ''),
-    };
+    return { country: 'PH', number: String(value || '').replace(/\D/g, '') };
   }
 
   return {
@@ -2233,21 +1610,14 @@ function normalizePatients(items) {
   }
 
   return items.map((item, index) => {
-    const dateOfBirth = toDateInputValue(
-      item.dateOfBirth || item.dob || item.birthDate || item.birthday || ''
-    );
-
+    const dateOfBirth = toDateInputValue(item.dateOfBirth || item.dob || item.birthDate || item.birthday || '');
     const age = item.age || calculateAge(dateOfBirth) || '';
     const fullName = item.full_name || item.name || '';
     const nameParts = splitFullName(fullName);
 
     return {
-      id:
-        item.id || item.user_id
-          ? `P${item.id || item.user_id}`
-          : item.patientId || item.userId || index + 1,
-      infoId:
-        item.infoId || item.userInfoId || item.id || item.user_id || index + 1,
+      id: item.id || item.user_id ? `P${item.id || item.user_id}` : item.patientId || item.userId || index + 1,
+      infoId: item.infoId || item.userInfoId || item.id || item.user_id || index + 1,
       fullName: item.full_name || item.name || '',
       email: item.email || '',
       contactNumber: item.contact_number || item.contactNumber || '',
@@ -2258,13 +1628,12 @@ function normalizePatients(items) {
       dateOfBirth,
       age,
       gender: item.gender || item.sex || '',
+      dateCreated: toDateInputValue(item.created_at || item.createdAt || item.date_created || item.createdDate || item.date_created_at || item.registered_at || item.registration_date || item.dateCreated || item.created_on || ''),
       nationality: item.nationality || '',
       occupation: item.occupation || '',
       civilStatus: item.civil_status || item.civilStatus || '',
-      emergencyContactName:
-        item.emergency_contact_name || item.emergencyContactName || '',
-      emergencyContactNumber:
-        item.emergency_contact_number || item.emergencyContactNumber || '',
+      emergencyContactName: item.emergency_contact_name || item.emergencyContactName || '',
+      emergencyContactNumber: item.emergency_contact_number || item.emergencyContactNumber || '',
       medicalConditions: item.medical_conditions || item.medicalConditions || '',
       allergies: item.allergies || '',
       medications: item.medications || '',
