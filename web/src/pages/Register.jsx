@@ -99,37 +99,56 @@ export default function Register() {
   function validatePassword(value) {
     const passwordValue = String(value || '');
     const requiredError = validateRequired(passwordValue);
-    if (requiredError) return requiredError;
+    if (requiredError) 
+      return requiredError;
+    
     if (!/^[a-zA-Z0-9]+$/.test(passwordValue)) {
       return 'Password must not contain spaces or special characters.';
     }
+
     if (passwordValue.length < 8) {
       return 'Password must be at least 8 characters.';
     }
+
     if (!/[a-zA-Z]/.test(passwordValue) || !/[0-9]/.test(passwordValue)) {
       return 'Password must contain at least one letter and one number.';
     }
+
     return '';
   }
 
   function validateConfirmPassword(value, nextPassword = password) {
     const requiredError = validateRequired(value);
-    if (requiredError) return requiredError;
+    if (requiredError) 
+      return requiredError;
+
     const passwordError = validatePassword(value);
-    if (passwordError) return passwordError;
+
+    if (passwordError) 
+      return passwordError;
+
     if (String(value) !== String(nextPassword)) {
       return 'Passwords do not match.';
     }
+
     return '';
   }
 
   function validateField(field, value, nextValues = {}) {
     const nextPassword = nextValues.password ?? password;
 
-    if (field === 'name') return validateFullName(value);
-    if (field === 'email') return validateEmail(value);
-    if (field === 'password') return validatePassword(value);
-    if (field === 'confirmPassword') return validateConfirmPassword(value, nextPassword);
+    if (field === 'name') 
+      return validateFullName(value);
+
+    if (field === 'email') 
+      return validateEmail(value);
+
+    if (field === 'password') 
+      return validatePassword(value);
+
+    if (field === 'confirmPassword') 
+      return validateConfirmPassword(value, nextPassword);
+
     return '';
   }
 
@@ -143,9 +162,15 @@ export default function Register() {
   }
 
   function currentFieldValue(field) {
-    if (field === 'name') return name;
-    if (field === 'email') return email;
-    if (field === 'password') return password;
+    if (field === 'name') 
+      return name;
+
+    if (field === 'email') 
+      return email;
+
+    if (field === 'password') 
+      return password;
+    
     return confirmPassword;
   }
 
@@ -215,10 +240,7 @@ export default function Register() {
     }
 
     if (event.key === 'Backspace' || event.key === 'Delete') {
-      const nextValue =
-        event.key === 'Backspace'
-          ? value.slice(0, selectionStart === selectionEnd ? Math.max(0, selectionStart - 1) : selectionStart) + value.slice(selectionEnd)
-          : value.slice(0, selectionStart) + value.slice(selectionStart === selectionEnd ? selectionEnd + 1 : selectionEnd);
+      const nextValue = event.key === 'Backspace' ? value.slice(0, selectionStart === selectionEnd ? Math.max(0, selectionStart - 1) : selectionStart) + value.slice(selectionEnd) : value.slice(0, selectionStart) + value.slice(selectionStart === selectionEnd ? selectionEnd + 1 : selectionEnd);
 
       if (!nextValue.trim()) {
         showRequiredError(field);
@@ -317,158 +339,35 @@ export default function Register() {
   return (
     <main style={styles.page}>
       <form onSubmit={handleSubmit} noValidate style={styles.card}>
-        <img
-          src={localStorage.getItem('clinic_logo_path') || clinicLogo}
-          alt="Clinic Logo"
-          width="200"
-          height="150"
-          fetchPriority="high"
-          decoding="async"
-          style={styles.logo}
-        />
+        <img src={localStorage.getItem('clinic_logo_path') || clinicLogo} alt="Clinic Logo" width="200" height="150" fetchPriority="high" decoding="async" style={styles.logo} />
         <h1 style={styles.title}>Admin Registration</h1>
-        <p style={styles.subtitle}>
-          Create an admin account for Smile Empress Dental Hub.
-        </p>
-
+        <p style={styles.subtitle}>Create an admin account for Smile Empress Dental Hub.</p>
+        
         {error && <div style={styles.error}>{error}</div>}
-
         <label style={styles.label}>Full Name</label>
-        <input
-          ref={nameRef}
-          type="text"
-          placeholder="Enter your full name"
-          style={{
-            ...styles.input,
-            ...(visibleNameError ? styles.inputError : {}),
-          }}
-          value={name}
-          onChange={(e) => handleFieldChange('name', e.target.value)}
-          onKeyDown={(e) => handleRequiredKeyDown('name', e)}
-          onBlur={() => handleFieldBlur('name')}
-          autoComplete="name"
-          aria-invalid={Boolean(visibleNameError)}
-          aria-describedby={visibleNameError ? 'register-name-error' : undefined}
-        />
-        <p
-          id="register-name-error"
-          style={{
-            ...styles.fieldError,
-            visibility: visibleNameError ? 'visible' : 'hidden',
-          }}
-        >
-          {visibleNameError}
-        </p>
-
+        <input ref={nameRef} type="text" placeholder="Enter your full name" style={{ ...styles.input, ...(visibleNameError ? styles.inputError : {}) }} value={name} onChange={(e) => handleFieldChange('name', e.target.value)} onKeyDown={(e) => handleRequiredKeyDown('name', e)} onBlur={() => handleFieldBlur('name')} autoComplete="name" aria-invalid={Boolean(visibleNameError)} aria-describedby={visibleNameError ? 'register-name-error' : undefined} />
+        <p id="register-name-error" style={{ ...styles.fieldError, visibility: visibleNameError ? 'visible' : 'hidden' }}>{visibleNameError}</p>
+        
         <label style={styles.label}>Email Address</label>
-        <input
-          ref={emailRef}
-          type="email"
-          placeholder="Enter your email address"
-          style={{
-            ...styles.input,
-            ...(visibleEmailError ? styles.inputError : {}),
-          }}
-          value={email}
-          onChange={(e) => handleFieldChange('email', e.target.value)}
-          onKeyDown={(e) => handleRequiredKeyDown('email', e)}
-          onBlur={() => handleFieldBlur('email')}
-          autoComplete="email"
-          aria-invalid={Boolean(visibleEmailError)}
-          aria-describedby={visibleEmailError ? 'register-email-error' : undefined}
-        />
-        <p
-          id="register-email-error"
-          style={{
-            ...styles.fieldError,
-            visibility: visibleEmailError ? 'visible' : 'hidden',
-          }}
-        >
-          {visibleEmailError}
-        </p>
-
+        <input ref={emailRef} type="email" placeholder="Enter your email address" style={{ ...styles.input, ...(visibleEmailError ? styles.inputError : {}) }} value={email} onChange={(e) => handleFieldChange('email', e.target.value)} onKeyDown={(e) => handleRequiredKeyDown('email', e)} onBlur={() => handleFieldBlur('email')} autoComplete="email" aria-invalid={Boolean(visibleEmailError)} aria-describedby={visibleEmailError ? 'register-email-error' : undefined} />
+        <p id="register-email-error" style={{ ...styles.fieldError, visibility: visibleEmailError ? 'visible' : 'hidden' }}>{visibleEmailError}</p>
+        
         <label style={styles.label}>Password</label>
         <div style={{ position: 'relative', width: '100%' }}>
-          <input
-            ref={passwordRef}
-            type={showPassword ? 'text' : 'password'}
-            placeholder="At least 8 characters, letters and numbers only"
-            style={passwordInputStyle}
-            value={password}
-            onChange={(e) => handleFieldChange('password', e.target.value)}
-            onKeyDown={(e) => handleRequiredKeyDown('password', e)}
-            onBlur={() => handleFieldBlur('password')}
-            autoComplete="new-password"
-            aria-invalid={Boolean(visiblePasswordError)}
-            aria-describedby={visiblePasswordError ? 'register-password-error' : undefined}
-          />
-          <button
-            type="button"
-            onClick={() => setShowPassword((v) => !v)}
-            style={toggleBtnStyle}
-            aria-label={showPassword ? 'Hide password' : 'Show password'}
-          >
-            {showPassword ? 'Hide' : 'Show'}
-          </button>
+          <input ref={passwordRef} type={showPassword ? 'text' : 'password'} placeholder="At least 8 characters, letters and numbers only" style={passwordInputStyle} value={password} onChange={(e) => handleFieldChange('password', e.target.value)} onKeyDown={(e) => handleRequiredKeyDown('password', e)} onBlur={() => handleFieldBlur('password')} autoComplete="new-password" aria-invalid={Boolean(visiblePasswordError)} aria-describedby={visiblePasswordError ? 'register-password-error' : undefined} />
+          <button type="button" onClick={() => setShowPassword((v) => !v)} style={toggleBtnStyle} aria-label={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? 'Hide' : 'Show'}</button>
         </div>
-        <p
-          id="register-password-error"
-          style={{
-            ...styles.fieldError,
-            visibility: visiblePasswordError ? 'visible' : 'hidden',
-          }}
-        >
-          {visiblePasswordError}
-        </p>
-
+        <p id="register-password-error" style={{ ...styles.fieldError, visibility: visiblePasswordError ? 'visible' : 'hidden' }}>{visiblePasswordError}</p>
+        
         <label style={styles.label}>Confirm Password</label>
         <div style={{ position: 'relative', width: '100%' }}>
-          <input
-            ref={confirmPasswordRef}
-            type={showConfirmPassword ? 'text' : 'password'}
-            placeholder="Confirm password"
-            style={confirmPasswordInputStyle}
-            value={confirmPassword}
-            onChange={(e) => handleFieldChange('confirmPassword', e.target.value)}
-            onKeyDown={(e) => handleRequiredKeyDown('confirmPassword', e)}
-            onBlur={() => handleFieldBlur('confirmPassword')}
-            autoComplete="new-password"
-            aria-invalid={Boolean(visibleConfirmPasswordError)}
-            aria-describedby={visibleConfirmPasswordError ? 'register-confirm-password-error' : undefined}
-          />
-          <button
-            type="button"
-            onClick={() => setShowConfirmPassword((v) => !v)}
-            style={toggleBtnStyle}
-            aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
-          >
-            {showConfirmPassword ? 'Hide' : 'Show'}
-          </button>
+          <input ref={confirmPasswordRef} type={showConfirmPassword ? 'text' : 'password'} placeholder="Confirm password" style={confirmPasswordInputStyle} value={confirmPassword} onChange={(e) => handleFieldChange('confirmPassword', e.target.value)} onKeyDown={(e) => handleRequiredKeyDown('confirmPassword', e)} onBlur={() => handleFieldBlur('confirmPassword')} autoComplete="new-password" aria-invalid={Boolean(visibleConfirmPasswordError)} aria-describedby={visibleConfirmPasswordError ? 'register-confirm-password-error' : undefined} />
+          <button type="button" onClick={() => setShowConfirmPassword((v) => !v)} style={toggleBtnStyle} aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}>{showConfirmPassword ? 'Hide' : 'Show'}</button>
         </div>
-        <p
-          id="register-confirm-password-error"
-          style={{
-            ...styles.fieldError,
-            visibility: visibleConfirmPasswordError ? 'visible' : 'hidden',
-          }}
-        >
-          {visibleConfirmPasswordError}
-        </p>
-
-        <button
-          type="submit"
-          disabled={submitting}
-          style={{ ...styles.button, ...(submitting ? styles.buttonDisabled : {}) }}
-        >
-          {submitting ? 'Sending OTP...' : 'Register'}
-        </button>
-
-        <p style={styles.note}>
-          Already have an account?{' '}
-          <span style={styles.link} onClick={openCancelRegistrationPrompt}>
-            Login
-          </span>
-        </p>
+        <p id="register-confirm-password-error" style={{ ...styles.fieldError, visibility: visibleConfirmPasswordError ? 'visible' : 'hidden' }}>{visibleConfirmPasswordError}</p>
+        
+        <button type="submit" disabled={submitting} style={{ ...styles.button, ...(submitting ? styles.buttonDisabled : {}) }}>{submitting ? 'Sending OTP...' : 'Register'}</button>
+        <p style={styles.note}>Already have an account?{' '}<span style={styles.link} onClick={openCancelRegistrationPrompt}>Login</span></p>
       </form>
 
       {showCreateAdminPrompt && (
@@ -477,8 +376,10 @@ export default function Register() {
             <div style={styles.modalIcon}>
               <i className="fi fi-rr-user-add" style={styles.modalIconText}></i>
             </div>
+
             <h2 style={styles.modalTitle}>Create Admin Account</h2>
             <p style={styles.modalText}>Please review the details before creating this admin account.</p>
+            
             <div style={styles.modalDetailList}>
               {[
                 ['Full Name', name.trim() || 'Not entered'],
@@ -492,26 +393,12 @@ export default function Register() {
                 </div>
               ))}
             </div>
-            {error && (
-              <p style={{ ...styles.modalText, color: '#dc2626', marginTop: 14 }}>{error}</p>
-            )}
+
+            {error && <p style={{ ...styles.modalText, color: '#dc2626', marginTop: 14 }}>{error}</p>}
+            
             <div style={styles.modalActions}>
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.cancelBtn }}
-                disabled={submitting}
-                onClick={closeCreateAdminPrompt}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.saveBtn }}
-                disabled={submitting}
-                onClick={confirmCreateAdminAccount}
-              >
-                {submitting ? 'Sending OTP...' : 'Continue'}
-              </button>
+              <button type="button" style={{ ...styles.modalButton, ...styles.cancelBtn }} disabled={submitting} onClick={closeCreateAdminPrompt}>Cancel</button>
+              <button type="button" style={{ ...styles.modalButton, ...styles.saveBtn }} disabled={submitting} onClick={confirmCreateAdminAccount}>{submitting ? 'Sending OTP...' : 'Continue'}</button>
             </div>
           </div>
         </div>
@@ -523,25 +410,13 @@ export default function Register() {
             <div style={styles.modalIcon}>
               <i className="fi fi-rr-exclamation" style={styles.modalIconText}></i>
             </div>
+            
             <h2 style={styles.modalTitle}>Cancel Registration</h2>
-            <p style={styles.modalText}>
-              Are you sure you want to cancel the admin registration and go back to login?
-            </p>
+            <p style={styles.modalText}>Are you sure you want to cancel the admin registration and go back to login?</p>
+            
             <div style={styles.modalActions}>
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.cancelBtn }}
-                onClick={closeCancelRegistrationPrompt}
-              >
-                No
-              </button>
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.saveBtn }}
-                onClick={confirmCancelRegistration}
-              >
-                Yes
-              </button>
+              <button type="button" style={{ ...styles.modalButton, ...styles.cancelBtn }} onClick={closeCancelRegistrationPrompt}>No</button>
+              <button type="button" style={{ ...styles.modalButton, ...styles.saveBtn }} onClick={confirmCancelRegistration}>Yes</button>
             </div>
           </div>
         </div>

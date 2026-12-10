@@ -152,10 +152,7 @@ export default function ResetPassword() {
     }
 
     if (event.key === 'Backspace' || event.key === 'Delete') {
-      const nextValue =
-        event.key === 'Backspace'
-          ? value.slice(0, selectionStart === selectionEnd ? Math.max(0, selectionStart - 1) : selectionStart) + value.slice(selectionEnd)
-          : value.slice(0, selectionStart) + value.slice(selectionStart === selectionEnd ? selectionEnd + 1 : selectionEnd);
+      const nextValue = event.key === 'Backspace' ? value.slice(0, selectionStart === selectionEnd ? Math.max(0, selectionStart - 1) : selectionStart) + value.slice(selectionEnd) : value.slice(0, selectionStart) + value.slice(selectionStart === selectionEnd ? selectionEnd + 1 : selectionEnd);
 
       if (!nextValue.trim()) {
         setTouched((current) => ({ ...current, [field]: true }));
@@ -229,137 +226,45 @@ export default function ResetPassword() {
   return (
     <main style={styles.page}>
       <form onSubmit={handleSubmit} noValidate style={styles.card}>
-        <img
-          src={localStorage.getItem('clinic_logo_path') || clinicLogo}
-          alt="Clinic Logo"
-          width="200"
-          height="150"
-          fetchPriority="high"
-          decoding="async"
-          style={styles.logo}
-        />
+        <img src={localStorage.getItem('clinic_logo_path') || clinicLogo} alt="Clinic Logo" width="200" height="150" fetchPriority="high" decoding="async" style={styles.logo} />
+        
         <h1 style={styles.title}>Reset Password</h1>
-        <p style={styles.subtitle}>
-          Enter your new password below to update your account.
-        </p>
+        <p style={styles.subtitle}>Enter your new password below to update your account.</p>
 
         {error && <div style={styles.error}>{error}</div>}
 
-        <label style={styles.label}>
-          New Password <span style={styles.requiredMark}>*</span>
-        </label>
+        <label style={styles.label}>New Password <span style={styles.requiredMark}>*</span></label>
+        
         <div style={{ position: 'relative', width: '100%' }}>
-          <input
-            ref={newPasswordRef}
-            type={showNewPassword ? 'text' : 'password'}
-            placeholder="At least 8 characters"
-            style={newPasswordInputStyle}
-            value={newPassword}
-            onChange={(e) => handlePasswordChange('newPassword', e.target.value)}
-            onKeyDown={(e) => handlePasswordKeyDown('newPassword', e)}
-            onBlur={() => handlePasswordBlur('newPassword')}
-            autoComplete="new-password"
-            aria-invalid={Boolean(visibleNewPasswordError)}
-            aria-describedby={visibleNewPasswordError ? 'reset-password-new-error' : undefined}
-          />
-          <button
-            type="button"
-            onClick={() => setShowNewPassword((v) => !v)}
-            style={toggleBtnStyle}
-            aria-label={showNewPassword ? 'Hide new password' : 'Show new password'}
-          >
-            {showNewPassword ? 'Hide' : 'Show'}
-          </button>
+          <input ref={newPasswordRef} type={showNewPassword ? 'text' : 'password'} placeholder="At least 8 characters" style={newPasswordInputStyle} value={newPassword} onChange={(e) => handlePasswordChange('newPassword', e.target.value)} onKeyDown={(e) => handlePasswordKeyDown('newPassword', e)} onBlur={() => handlePasswordBlur('newPassword')} autoComplete="new-password" aria-invalid={Boolean(visibleNewPasswordError)} aria-describedby={visibleNewPasswordError ? 'reset-password-new-error' : undefined} />
+          <button type="button" onClick={() => setShowNewPassword((v) => !v)} style={toggleBtnStyle} aria-label={showNewPassword ? 'Hide new password' : 'Show new password'}>{showNewPassword ? 'Hide' : 'Show'}</button>
         </div>
-        <p
-          id="reset-password-new-error"
-          style={{
-            ...styles.fieldError,
-            visibility: visibleNewPasswordError ? 'visible' : 'hidden',
-          }}
-        >
-          {visibleNewPasswordError}
-        </p>
 
-        <label style={styles.label}>
-          Confirm Password <span style={styles.requiredMark}>*</span>
-        </label>
+        <p id="reset-password-new-error" style={{ ...styles.fieldError, visibility: visibleNewPasswordError ? 'visible' : 'hidden' }}>{visibleNewPasswordError}</p>
+
+        <label style={styles.label}>Confirm Password <span style={styles.requiredMark}>*</span></label>
+        
         <div style={{ position: 'relative', width: '100%' }}>
-          <input
-            ref={confirmPasswordRef}
-            type={showConfirmPassword ? 'text' : 'password'}
-            placeholder="Confirm new password"
-            style={confirmPasswordInputStyle}
-            value={confirmPassword}
-            onChange={(e) => handlePasswordChange('confirmPassword', e.target.value)}
-            onKeyDown={(e) => handlePasswordKeyDown('confirmPassword', e)}
-            onBlur={() => handlePasswordBlur('confirmPassword')}
-            autoComplete="new-password"
-            aria-invalid={Boolean(visibleConfirmPasswordError)}
-            aria-describedby={visibleConfirmPasswordError ? 'reset-password-confirm-error' : undefined}
-          />
-          <button
-            type="button"
-            onClick={() => setShowConfirmPassword((v) => !v)}
-            style={toggleBtnStyle}
-            aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
-          >
-            {showConfirmPassword ? 'Hide' : 'Show'}
-          </button>
+          <input ref={confirmPasswordRef} type={showConfirmPassword ? 'text' : 'password'} placeholder="Confirm new password" style={confirmPasswordInputStyle} value={confirmPassword} onChange={(e) => handlePasswordChange('confirmPassword', e.target.value)} onKeyDown={(e) => handlePasswordKeyDown('confirmPassword', e)} onBlur={() => handlePasswordBlur('confirmPassword')} autoComplete="new-password" aria-invalid={Boolean(visibleConfirmPasswordError)} aria-describedby={visibleConfirmPasswordError ? 'reset-password-confirm-error' : undefined} />
+          <button type="button" onClick={() => setShowConfirmPassword((v) => !v)} style={toggleBtnStyle} aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}>{showConfirmPassword ? 'Hide' : 'Show'}</button>
         </div>
-        <p
-          id="reset-password-confirm-error"
-          style={{
-            ...styles.fieldError,
-            visibility: visibleConfirmPasswordError ? 'visible' : 'hidden',
-          }}
-        >
-          {visibleConfirmPasswordError}
-        </p>
-
-        <button
-          type="submit"
-          disabled={submitting}
-          style={{ ...styles.button, ...(submitting ? styles.buttonDisabled : {}) }}
-        >
-          {submitting ? 'Resetting...' : 'Reset Password'}
-        </button>
-
-        <p style={styles.note}>
-          Remember your password?{' '}
-          <span style={styles.link} onClick={openCancelPasswordPrompt}>
-            Login
-          </span>
-        </p>
+        
+        <p id="reset-password-confirm-error" style={{ ...styles.fieldError, visibility: visibleConfirmPasswordError ? 'visible' : 'hidden' }}>{visibleConfirmPasswordError}</p>
+        
+        <button type="submit" disabled={submitting} style={{ ...styles.button, ...(submitting ? styles.buttonDisabled : {}) }}>{submitting ? 'Resetting...' : 'Reset Password'}</button>
+        
+        <p style={styles.note}>Remember your password?{' '}<span style={styles.link} onClick={openCancelPasswordPrompt}>Login</span></p>
       </form>
 
       {showConfirmResetPrompt && (
         <div style={styles.modal} onClick={(e) => { if (e.target === e.currentTarget) closeConfirmResetPrompt(); }}>
           <div style={styles.modalContent}>
-            <div style={styles.modalIcon}>
-              <i className="fi fi-rr-key" style={styles.modalIconText}></i>
-            </div>
+            <div style={styles.modalIcon}><i className="fi fi-rr-key" style={styles.modalIconText}></i></div>
             <h2 style={styles.modalTitle}>Change Password</h2>
-            <p style={styles.modalText}>
-              Are you sure you want to change your password?
-            </p>
+            <p style={styles.modalText}>Are you sure you want to change your password?</p>
             <div style={styles.modalActions}>
-              <button
-                type="button"
-                style={{ ...styles.modalActionButton, ...styles.cancelBtn }}
-                disabled={submitting}
-                onClick={closeConfirmResetPrompt}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                style={{ ...styles.modalActionButton, ...styles.saveBtn }}
-                disabled={submitting}
-                onClick={confirmResetPassword}
-              >
-                {submitting ? 'Resetting...' : 'Yes'}
-              </button>
+              <button type="button" style={{ ...styles.modalActionButton, ...styles.cancelBtn }} disabled={submitting} onClick={closeConfirmResetPrompt}>Cancel</button>
+              <button type="button" style={{ ...styles.modalActionButton, ...styles.saveBtn }} disabled={submitting} onClick={confirmResetPassword}>{submitting ? 'Resetting...' : 'Yes'}</button>
             </div>
           </div>
         </div>
@@ -368,28 +273,12 @@ export default function ResetPassword() {
       {showCancelPasswordPrompt && (
         <div style={styles.modal} onClick={(e) => { if (e.target === e.currentTarget) closeCancelPasswordPrompt(); }}>
           <div style={styles.modalContent}>
-            <div style={styles.modalIcon}>
-              <i className="fi fi-rr-exclamation" style={styles.modalIconText}></i>
-            </div>
+            <div style={styles.modalIcon}><i className="fi fi-rr-exclamation" style={styles.modalIconText}></i></div>
             <h2 style={styles.modalTitle}>Cancel Password Reset</h2>
-            <p style={styles.modalText}>
-              Are you sure you want to cancel password reset and go back to login?
-            </p>
+            <p style={styles.modalText}>Are you sure you want to cancel password reset and go back to login?</p>
             <div style={styles.modalActions}>
-              <button
-                type="button"
-                style={{ ...styles.modalActionButton, ...styles.cancelBtn }}
-                onClick={closeCancelPasswordPrompt}
-              >
-                No
-              </button>
-              <button
-                type="button"
-                style={{ ...styles.modalActionButton, ...styles.saveBtn }}
-                onClick={confirmCancelPasswordReset}
-              >
-                Yes
-              </button>
+              <button type="button" style={{ ...styles.modalActionButton, ...styles.cancelBtn }} onClick={closeCancelPasswordPrompt}>No</button>
+              <button type="button" style={{ ...styles.modalActionButton, ...styles.saveBtn }} onClick={confirmCancelPasswordReset}>Yes</button>
             </div>
           </div>
         </div>
