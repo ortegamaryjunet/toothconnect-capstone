@@ -1,13 +1,7 @@
 import { Link } from 'react-router-dom';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../auth/AuthContext';
-import {
-  cancelAppointment as cancelAppointmentRequest,
-  getAppointmentMeta,
-  listAppointments,
-  createAppointment,
-  setAppointmentStatus,
-} from '../api/appointments';
+import { cancelAppointment as cancelAppointmentRequest, getAppointmentMeta, listAppointments, createAppointment, setAppointmentStatus } from '../api/appointments';
 import { createStaffPayment } from '../api/payments';
 import { getConsumption, getServiceKit, submitConsumption, updateConsumption } from '../api/inventory';
 import MessageUnreadBadge from '../components/MessageUnreadBadge';
@@ -15,11 +9,14 @@ import NotificationUnreadBadge from '../components/NotificationUnreadBadge';
 import StaffHeaderAvatar from '../components/StaffHeaderAvatar';
 import createRecepAppointmentsStyles from '../styles/RecepAppointments';
 import createRecepAppointmentFormStyles from '../styles/RecepAppointmentForm';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
 
 import clinicLogo from '../assets/clinicLogo/clinic-logo.png';
 
 const pendingPerPage = 4;
 const queuePerPage = 3;
+const historyPerPage = 10;
 
 const scheduleMonths = [
   'January',
@@ -47,18 +44,21 @@ const bankProviders = ['Metrobank', 'BDO', 'BPI', 'GoTyme', 'UnionBank', 'RCBC']
 
 export default function RecepAppointments() {
   const { user } = useAuth();
-  const recepBranchId =
-    Number(user?.home_branch_id || user?.branches?.[0] || 0) || undefined;
+  const recepBranchId = Number(user?.home_branch_id || user?.branches?.[0] || 0) || undefined;
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [activeView, setActiveView] = useState('queue');
+  const [appointmentHistory, setAppointmentHistory] = useState([]);
+  const [historyPage, setHistoryPage] = useState(1);
+  const [historyStartDate, setHistoryStartDate] = useState('');
+  const [historyEndDate, setHistoryEndDate] = useState('');
 
-  const [screenWidth, setScreenWidth] = useState(
-    typeof window !== 'undefined' ? window.innerWidth : 1200
-  );
+  const [historyExportModal, setHistoryExportModal] = useState({ show: false, title: '', message: '', type: 'error' });
+  const [screenWidth, setScreenWidth] = useState(typeof window !== 'undefined' ? window.innerWidth : 1200);
 
   const [searchText, setSearchText] = useState('');
   const [dentistFilter, setDentistFilter] = useState('all');
   const [treatmentFilter, setTreatmentFilter] = useState('');
+  const [historyStatusFilter, setHistoryStatusFilter] = useState('all');
 
   const [pendingPage, setPendingPage] = useState(1);
   const [queuePage, setQueuePage] = useState(1);
@@ -112,6 +112,7 @@ export default function RecepAppointments() {
     dentistLeaveInfo: null,
     saving: false,
   });
+
   const [rescheduleReasonText, setRescheduleReasonText] = useState('');
   const [rescheduleError, setRescheduleError] = useState('');
   const [showProfileMenu, setShowProfileMenu] = useState(false);
@@ -333,8 +334,7 @@ export default function RecepAppointments() {
 
         if (cancelled) return;
 
-        const combined = (Array.isArray(dayAppointmentsRaw) ? dayAppointmentsRaw : [])
-          .filter((a) => String(a?.id) !== String(rescheduleModal.appointment.id));
+        const combined = (Array.isArray(dayAppointmentsRaw) ? dayAppointmentsRaw : []).filter((a) => String(a?.id) !== String(rescheduleModal.appointment.id));
 
         const slots = computeAvailableSlotsForSchedule({
           appointments: combined,
@@ -372,12 +372,25 @@ export default function RecepAppointments() {
 
 
   const filteredPending = useMemo(() => {
+    const today = toDateKey(new Date());
+
     return filterAppointments(
       pendingAppointments,
       searchText,
       dentistFilter,
       treatmentFilter
-    );
+    ).sort((a, b) => {
+      const dateA = a.sourceDateKey || a.fullDate || '';
+      const dateB = b.sourceDateKey || b.fullDate || '';
+
+      const isPastA = dateA && dateA < today;
+      const isPastB = dateB && dateB < today;
+
+      if (isPastA !== isPastB) return isPastA ? 1 : -1;
+      if (dateA !== dateB) return dateA.localeCompare(dateB);
+
+      return parseTime(a.time) - parseTime(b.time);
+    });
   }, [pendingAppointments, searchText, dentistFilter, treatmentFilter]);
 
   const filteredQueue = useMemo(() => {
@@ -389,17 +402,40 @@ export default function RecepAppointments() {
     );
   }, [queueAppointments, searchText, dentistFilter, treatmentFilter]);
 
-  const pendingTotalPages =
-    filteredPending.length === 0
-      ? 0
-      : Math.ceil(filteredPending.length / pendingPerPage);
-
-  const queueTotalPages =
-    filteredQueue.length === 0
-      ? 0
-      : Math.ceil(filteredQueue.length / queuePerPage);
+  const pendingTotalPages = filteredPending.length === 0 ? 0 : Math.ceil(filteredPending.length / pendingPerPage);
+  const queueTotalPages = filteredQueue.length === 0 ? 0 : Math.ceil(filteredQueue.length / queuePerPage);
   const safePendingPage = fixPage(pendingPage, pendingTotalPages);
   const safeQueuePage = fixPage(queuePage, queueTotalPages);
+  
+  const filteredHistory = useMemo(() => {
+    const search = searchText.trim().toLowerCase();
+
+    return appointmentHistory.filter((appointment) => {
+      const appointmentDate = appointment.sourceDateKey || appointment.fullDate || '';
+      const matchesPatient = String(appointment.name || '').toLowerCase().includes(search);
+      const matchesDentist = dentistFilter === 'all' || String(appointment.dentistId) === String(dentistFilter);
+      const matchesStartDate = !historyStartDate || appointmentDate >= historyStartDate;
+      const matchesEndDate = !historyEndDate || appointmentDate <= historyEndDate;
+      const matchesTreatment = !treatmentFilter || String(appointment.serviceId) === String(treatmentFilter);
+      const matchesStatus = historyStatusFilter === 'all' || String(appointment.status || '').toLowerCase() === historyStatusFilter;
+
+      return matchesPatient && matchesDentist && matchesStartDate && matchesEndDate && matchesTreatment && matchesStatus;
+    }).sort((a, b) => {
+      const dateA = a.sourceDateKey || a.fullDate || '';
+      const dateB = b.sourceDateKey || b.fullDate || '';
+
+      if (dateA !== dateB) return dateB.localeCompare(dateA);
+      return parseTime(b.time) - parseTime(a.time);
+    });
+  }, [appointmentHistory, searchText, dentistFilter, treatmentFilter, historyStartDate, historyEndDate, historyStatusFilter]);
+
+  const historyTotalPages = filteredHistory.length === 0 ? 0 : Math.ceil(filteredHistory.length / historyPerPage);
+  const safeHistoryPage = fixPage(historyPage, historyTotalPages);
+
+  const pagedHistory = useMemo(() => {
+    const start = safeHistoryPage > 0 ? (safeHistoryPage - 1) * historyPerPage : 0;
+    return filteredHistory.slice(start, start + historyPerPage);
+  }, [filteredHistory, safeHistoryPage]);
 
   const receptionistName = user?.name || user?.email || 'Receptionist';
 
@@ -443,6 +479,7 @@ export default function RecepAppointments() {
     const completed = selectedDateSchedules.filter(
       (appointment) => String(appointment.status).toLowerCase() === 'completed'
     );
+
     if (completed.length === 0) return;
 
     const results = await Promise.all(
@@ -455,12 +492,7 @@ export default function RecepAppointments() {
         try {
           const [consumptionData, kitData] = await Promise.all([
             getConsumption(appointment.id),
-            appointment.serviceId && recepBranchId
-              ? getServiceKit(appointment.serviceId, recepBranchId).catch(() => ({
-                  kit_exists: false,
-                  items: [],
-                }))
-              : Promise.resolve({ kit_exists: false, items: [] }),
+            appointment.serviceId && recepBranchId ? getServiceKit(appointment.serviceId, recepBranchId).catch(() => ({kit_exists: false, items: []})) : Promise.resolve({ kit_exists: false, items: [] }),
           ]);
 
           const hasTemplateItems =
@@ -580,9 +612,7 @@ export default function RecepAppointments() {
 
     setRescheduleError('');
 
-    const appointmentDate = appointment.fullDate
-      ? new Date(`${appointment.fullDate}T00:00:00`)
-      : new Date();
+    const appointmentDate = appointment.fullDate ? new Date(`${appointment.fullDate}T00:00:00`) : new Date();
 
     setRescheduleReasonText(appointment.rescheduleReason || '');
     setOpenDropdownId(null);
@@ -658,12 +688,7 @@ export default function RecepAppointments() {
     try {
       const [consumptionData, kitData] = await Promise.all([
         getConsumption(appointment.id).catch(() => ({ submitted: false, items: [] })),
-        appointment.serviceId && recepBranchId
-          ? getServiceKit(appointment.serviceId, recepBranchId).catch(() => ({
-              kit_exists: false,
-              items: [],
-            }))
-          : Promise.resolve({ kit_exists: false, items: [] }),
+        appointment.serviceId && recepBranchId ? getServiceKit(appointment.serviceId, recepBranchId).catch(() => ({kit_exists: false, items: []})) : Promise.resolve({ kit_exists: false, items: [] }),
       ]);
 
       if (isConsultation) {
@@ -1051,6 +1076,7 @@ export default function RecepAppointments() {
           (appointment.status === 'completed' && !appointment.paymentId)
         )
       );
+      setAppointmentHistory(normalized.filter((appointment) => recepBranchId && Number(appointment.branchId) === Number(recepBranchId) && ['completed', 'no_show', 'cancelled'].includes(String(appointment.status).toLowerCase())));
     } catch (err) {
       setAppointmentsError(
         err.response?.data?.message || 'Failed to load upcoming appointments.'
@@ -1117,12 +1143,22 @@ export default function RecepAppointments() {
     }
 
     if (action === 'no_show') {
+      if (!appointment) return;
+
+      const todayDateKey = toDateKey(new Date());
+      const appointmentDateKey = appointment.sourceDateKey || appointment.fullDate;
+
+      if (!appointmentDateKey || appointmentDateKey >= todayDateKey) {
+        setAppointmentsError('An appointment can only be marked as No Show starting the day after its scheduled date.');
+        return;
+      }
+
       setConfirmActionModal({
         show: true,
         type: 'no_show',
         appointmentId: id,
         title: 'Mark as No-Show',
-        message: 'Are you sure you want to mark this appointment as no-show?',
+        message: 'The scheduled appointment date has passed. Are you sure you want to mark this patient as No Show?',
         rows: getActionSummaryRows(appointment),
         confirmText: 'Mark as No-Show',
         confirmStyle: 'gold',
@@ -1281,6 +1317,114 @@ export default function RecepAppointments() {
     }
   }
 
+  async function exportHistoryToPDF() {
+    if (!filteredHistory.length) {
+      setHistoryExportModal({ show: true, title: 'No Records Found', message: 'There are no appointment records available to export using the selected filters.', type: 'warning' });
+      return;
+    }
+
+    try {
+      const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+      const exportedAt = new Date();
+      const exportedBy = receptionistName;
+      const exportedDate = exportedAt.toLocaleDateString('en-PH', { year: 'numeric', month: 'long', day: 'numeric' });
+      const exportedTime = exportedAt.toLocaleTimeString('en-PH', { hour: '2-digit', minute: '2-digit', hour12: true });
+
+      const dateRangeLabel = historyStartDate || historyEndDate ? `${historyStartDate || 'Beginning'} to ${historyEndDate || 'Present'}` : 'All months, all years';
+
+      const dentistLabel = dentistFilter === 'all' ? 'All Dentists' : dentistOptions.find((dentist) => String(dentist.id) === String(dentistFilter))?.name || 'Selected Dentist';
+      const treatmentLabel = !treatmentFilter ? 'All Treatments' : treatmentOptions.find((service) => String(service.id) === String(treatmentFilter))?.name || 'Selected Treatment';
+      const statusLabel = historyStatusFilter === 'all' ? 'All Status' : formatStatus(historyStatusFilter);
+
+      const logoSource = localStorage.getItem('clinic_logo_path') || clinicLogo;
+      let logoData = logoSource;
+
+      if (!logoSource.startsWith('data:')) {
+        const response = await fetch(logoSource);
+        if (!response.ok) throw new Error('Unable to load clinic logo.');
+        const logoBlob = await response.blob();
+
+        logoData = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onloadend = () => resolve(reader.result);
+          reader.onerror = reject;
+          reader.readAsDataURL(logoBlob);
+        });
+      }
+
+      pdf.addImage(logoData, 'PNG', 14, 9, 20, 20);
+
+      pdf.setTextColor(166, 124, 45);
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(18);
+      pdf.text('Smile Empress Dental Hub', 38, 17);
+
+      pdf.setTextColor(60, 60, 60);
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(12);
+      pdf.text('Appointment History Report', 38, 25);
+
+      pdf.setFontSize(9);
+      pdf.text(`Exported by: ${exportedBy}`, 14, 38);
+      pdf.text(`Date exported: ${exportedDate}`, 14, 44);
+      pdf.text(`Time exported: ${exportedTime}`, 14, 50);
+      pdf.text(`Total records: ${filteredHistory.length}`, 14, 56);
+      pdf.text(`Date range: ${dateRangeLabel}`, 14, 62);
+      pdf.text(`Dentist: ${dentistLabel}`, 14, 68);
+      pdf.text(`Treatment: ${treatmentLabel}`, 14, 74);
+      pdf.text(`Status: ${statusLabel}`, 14, 80);
+
+      autoTable(pdf, {
+        startY: 87,
+        head: [['Patient Name', 'Date & Time', 'Dentist', 'Treatment', 'Payment', 'Status']],
+        body: filteredHistory.map((appointment) => [
+          appointment.name || '-',
+          `${appointment.sourceDateKey || appointment.fullDate || '-'} ${appointment.time || ''}`,
+          appointment.doctor || '-',
+          appointment.treatment || '-',
+          appointment.paymentMethodLabel || 'Not recorded',
+          formatStatus(appointment.status),
+        ]),
+        theme: 'grid',
+        styles: {
+          font: 'helvetica',
+          fontSize: 8,
+          cellPadding: 3,
+          textColor: [60, 60, 60],
+          fillColor: [255, 255, 255],
+          lineColor: [220, 200, 150],
+          lineWidth: 0.2,
+        },
+        headStyles: {
+          fillColor: [166, 124, 45],
+          textColor: [255, 255, 255],
+          fontStyle: 'bold',
+        },
+        bodyStyles: {
+          fillColor: [255, 255, 255],
+        },
+        alternateRowStyles: {
+          fillColor: [255, 255, 255],
+        },
+        margin: { left: 14, right: 14 },
+      });
+
+      const pageCount = pdf.internal.getNumberOfPages();
+
+      for (let page = 1; page <= pageCount; page += 1) {
+        pdf.setPage(page);
+        pdf.setFontSize(8);
+        pdf.setTextColor(166, 124, 45);
+        pdf.text(`Page ${page} of ${pageCount}`, pdf.internal.pageSize.getWidth() - 14, pdf.internal.pageSize.getHeight() - 8, { align: 'right' });
+      }
+
+      pdf.save(`Appointment_History_${exportedAt.toISOString().slice(0, 10)}.pdf`);
+    } catch (error) {
+      console.error('PDF export failed:', error);
+      setHistoryExportModal({ show: true, title: 'Export Failed', message: 'Unable to export the appointment history PDF. Please check your connection and try again.', type: 'error' });
+    }
+  }
+
   return (
     <div style={styles.page}>
       <aside style={styles.sidebar}>
@@ -1294,30 +1438,18 @@ export default function RecepAppointments() {
             <span style={styles.menuItemText}>Dashboard</span>
           </Link>
 
-          <Link
-            to="/receptionistAppointments"
-            style={{ ...styles.menuItem, ...styles.menuItemActive }}
-          >
-            <i
-              className="fi fi-rr-calendar-clock"
-              style={styles.menuItemIcon}
-            ></i>
+          <Link to="/receptionistAppointments" style={{ ...styles.menuItem, ...styles.menuItemActive }}>
+            <i className="fi fi-rr-calendar-clock" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Appointment</span>
           </Link>
 
           <Link to="/receptionistRecords" style={styles.menuItem}>
-            <i
-              className="fi fi-rr-clipboard-user"
-              style={styles.menuItemIcon}
-            ></i>
+            <i className="fi fi-rr-clipboard-user" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Patient Records</span>
           </Link>
 
           <Link to="/receptionistReceipts" style={styles.menuItem}>
-            <i
-              className="fi fi-rr-file-invoice-dollar"
-              style={styles.menuItemIcon}
-            ></i>
+            <i className="fi fi-rr-file-invoice-dollar" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Receipt Verification</span>
           </Link>
 
@@ -1332,10 +1464,7 @@ export default function RecepAppointments() {
           </Link>
 
           <Link to="/receptionistMessage" style={styles.menuItem}>
-            <i
-              className="fi fi-rr-comment-alt"
-              style={styles.menuItemIcon}
-            ></i>
+            <i className="fi fi-rr-comment-alt" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Messages</span>
             <MessageUnreadBadge />
           </Link>
@@ -1353,20 +1482,8 @@ export default function RecepAppointments() {
         </nav>
 
         <div style={styles.logoutSection}>
-          <button
-            type="button"
-            style={{
-              ...styles.menuItem,
-              ...styles.logoutItem,
-              width: '100%',
-              border: 'none',
-            }}
-            onClick={openLogoutModal}
-          >
-            <i
-              className="fi fi-rr-sign-out-alt"
-              style={styles.menuItemIcon}
-            ></i>
+          <button type="button" style={{ ...styles.menuItem, ...styles.logoutItem, width: '100%', border: 'none' }} onClick={openLogoutModal}>
+            <i className="fi fi-rr-sign-out-alt" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Logout</span>
           </button>
         </div>
@@ -1377,11 +1494,7 @@ export default function RecepAppointments() {
         <header style={styles.topHeader}>
           <div style={styles.headerActions}>
             <div style={styles.profileDropdownWrapper} ref={profileMenuRef}>
-              <button
-                type="button"
-                style={styles.receptProfile}
-                onClick={() => setShowProfileMenu((prev) => !prev)}
-              >
+              <button type="button" style={styles.receptProfile} onClick={() => setShowProfileMenu((prev) => !prev)}>
                 <StaffHeaderAvatar styles={styles} />
 
                 <div style={styles.receptInfo}>
@@ -1392,11 +1505,7 @@ export default function RecepAppointments() {
 
               {showProfileMenu && (
                 <div style={styles.profileDropdown}>
-                  <Link
-                    to="/receptionistProfile"
-                    style={styles.viewProfileButton}
-                    onClick={() => setShowProfileMenu(false)}
-                  >
+                  <Link to="/receptionistProfile" style={styles.viewProfileButton} onClick={() => setShowProfileMenu(false)}>
                     View Profile
                   </Link>
                 </div>
@@ -1415,48 +1524,32 @@ export default function RecepAppointments() {
               </h2>
 
               <p style={styles.heroText}>
-                Organize bookings, track patient arrivals, and coordinate
-                appointment schedules with dentists.
+                Organize bookings, track patient arrivals, and coordinate appointment schedules with dentists.
               </p>
             </div>
 
             {!isMobile && (
               <div style={styles.heroIcon}>
-                <i
-                  className="fi fi-rr-calendar-clock"
-                  style={styles.heroIconText}
-                ></i>
+                <i className="fi fi-rr-calendar-clock" style={styles.heroIconText}></i>
               </div>
             )}
           </section>
 
           <section style={styles.viewTabs}>
-            <button
-              type="button"
-              style={{
-                ...styles.viewTabButton,
-                border: 'none',
-                ...(activeView === 'calendar' ? styles.viewTabButtonActive : {}),
-              }}
-              onClick={() => handleViewChange('calendar')}
-            >
+            <button type="button" style={{ ...styles.viewTabButton, border: 'none', ...(activeView === 'calendar' ? styles.viewTabButtonActive : {}) }} onClick={() => handleViewChange('calendar')}>
               <i className="fi fi-rr-calendar"></i>
               Calendar View
             </button>
 
-            <button
-              type="button"
-              style={{
-                ...styles.viewTabButton,
-                border: 'none',
-                ...(activeView === 'queue' ? styles.viewTabButtonActive : {}),
-              }}
-              onClick={() => handleViewChange('queue')}
-            >
+            <button type="button" style={{ ...styles.viewTabButton, border: 'none', ...(activeView === 'queue' ? styles.viewTabButtonActive : {}) }} onClick={() => handleViewChange('queue')}>
               <i className="fi fi-rr-list-check"></i>
               Queue View
             </button>
 
+            <button type="button" style={{ ...styles.viewTabButton, border: 'none', ...(activeView === 'history' ? styles.viewTabButtonActive : {}) }} onClick={() => handleViewChange('history')}>
+              <i className="fi fi-rr-time-past"></i>
+              Appointment History
+            </button>
           </section>
 
           {activeView === 'calendar' && (
@@ -1465,21 +1558,11 @@ export default function RecepAppointments() {
                 <div style={styles.cardHeader}>
                   <div>
                     <h3 style={styles.cardTitle}>Calendar View</h3>
-                    <p style={styles.cardSubtitle}>
-                      View appointment dates, dentist availability, and selected
-                      day schedules.
-                    </p>
+                    <p style={styles.cardSubtitle}>View appointment dates, dentist availability, and selected day schedules.</p>
                   </div>
 
                   <div style={styles.calendarActions}>
-                    <button
-                      type="button"
-                      style={{
-                        ...styles.pageBtn,
-                        ...styles.prevPageBtn,
-                      }}
-                      onClick={handlePrevMonth}
-                    >
+                    <button type="button" style={{ ...styles.pageBtn, ...styles.prevPageBtn }} onClick={handlePrevMonth}>
                       Previous
                     </button>
 
@@ -1487,14 +1570,7 @@ export default function RecepAppointments() {
                       {calendarMonthLabel}
                     </h3>
 
-                    <button
-                      type="button"
-                      style={{
-                        ...styles.pageBtn,
-                        ...styles.nextPageBtn,
-                      }}
-                      onClick={handleNextMonth}
-                    >
+                    <button type="button" style={{ ...styles.pageBtn, ...styles.nextPageBtn }} onClick={handleNextMonth}>
                       Next
                     </button>
                   </div>
@@ -1516,48 +1592,18 @@ export default function RecepAppointments() {
                       {calendarDays.map((dayItem) => {
                         if (dayItem.type === 'empty') {
                           return (
-                            <button
-                              key={dayItem.key}
-                              type="button"
-                              disabled
-                              style={{
-                                ...styles.calendarDay,
-                                ...styles.calendarDayMuted,
-                                border: 'none',
-                              }}
-                            />
+                            <button key={dayItem.key} type="button" disabled style={{ ...styles.calendarDay, ...styles.calendarDayMuted, border: 'none' }} />
                           );
                         }
 
-                        const isSelected =
-                          selectedDateKey === dayItem.dateKey;
+                        const isSelected = selectedDateKey === dayItem.dateKey;
 
                         return (
-                          <button
-                            key={dayItem.key}
-                            type="button"
-                            style={{
-                              ...styles.calendarDay,
-                              border: 'none',
-                              ...(isSelected
-                                ? styles.calendarDayActive
-                                : {}),
-                            }}
-                            onClick={() => {
-                              setSelectedDateKey(dayItem.dateKey);
-                            }}
-                          >
+                          <button key={dayItem.key} type="button" style={{ ...styles.calendarDay, border: 'none', ...(isSelected ? styles.calendarDayActive : {}) }} onClick={() => { setSelectedDateKey(dayItem.dateKey); }}>
                             {dayItem.day}
 
                             {dayItem.hasEvent && (
-                              <span
-                                style={{
-                                  ...styles.calendarEventDot,
-                                  ...(isSelected
-                                    ? styles.calendarEventDotActive
-                                    : {}),
-                                }}
-                              ></span>
+                              <span style={{ ...styles.calendarEventDot, ...(isSelected ? styles.calendarEventDotActive : {}) }}></span>
                             )}
                           </button>
                         );
@@ -1568,9 +1614,7 @@ export default function RecepAppointments() {
                   <div style={styles.schedulePanel}>
                     <div style={styles.schedulePanelHeader}>
                       <div>
-                        <h3 style={styles.schedulePanelTitle}>
-                          Appointments
-                        </h3>
+                        <h3 style={styles.schedulePanelTitle}>Appointments</h3>
 
                         <p style={styles.schedulePanelText}>
                           {selectedDateText}
@@ -1581,10 +1625,7 @@ export default function RecepAppointments() {
                     <div style={styles.dentistScheduleList}>
                       {selectedDateSchedules.length === 0 ? (
                         <div style={styles.calendarEmptyState}>
-                          <i
-                            className="fi fi-rr-calendar-clock"
-                            style={styles.calendarEmptyIcon}
-                          ></i>
+                          <i className="fi fi-rr-calendar-clock" style={styles.calendarEmptyIcon}></i>
 
                           <h4 style={styles.calendarEmptyTitle}>
                             No Appointments
@@ -1599,22 +1640,14 @@ export default function RecepAppointments() {
                           const calendarStatus = getAppointmentCalendarStatus(appointment);
                           const showDetails = Boolean(calendarDetailsOpenById[appointment.id]);
                           const isCompletedAppointment = calendarStatus === 'Completed';
-                          const isServiceKitSubmitted =
-                            isCompletedAppointment &&
-                            kitSubmittedByAppointmentId[appointment.id] === true;
-                          const isServiceKitPending =
-                            isCompletedAppointment &&
-                            kitTemplateHasItemsByAppointmentId[appointment.id] === true &&
-                            kitSubmittedByAppointmentId[appointment.id] === false;
+                          const isServiceKitSubmitted = isCompletedAppointment && kitSubmittedByAppointmentId[appointment.id] === true;
+                          const isServiceKitPending = isCompletedAppointment && kitTemplateHasItemsByAppointmentId[appointment.id] === true && kitSubmittedByAppointmentId[appointment.id] === false;
                           const serviceKitSubmittedLabel = getServiceKitSubmittedLabel(
                             kitSubmitterRoleByAppointmentId[appointment.id]
                           );
 
                           return (
-                          <div
-                            key={appointment.id}
-                            style={{ ...styles.scheduleItem, position: 'relative', paddingBottom: 68 }}
-                          >
+                          <div key={appointment.id} style={{ ...styles.scheduleItem, position: 'relative', paddingBottom: 68 }}>
                             <div style={styles.scheduleItemTop}>
                               <div style={styles.scheduleTime}>
                                 {appointment.fullDate} | {appointment.time}
@@ -1755,67 +1788,30 @@ export default function RecepAppointments() {
                 <div style={styles.cardHeader}>
                   <div>
                     <h3 style={styles.cardTitle}>Appointment Queue</h3>
-                    <p style={styles.cardSubtitle}>
-                      Search and filter pending appointments and arrived
-                      patients.
-                    </p>
+                    <p style={styles.cardSubtitle}>Search and filter pending appointments and arrived patients.</p>
                   </div>
                 </div>
 
                 <div style={styles.filters}>
                   <div style={styles.leftActions}>
                     <div style={styles.searchBox}>
-                      <i
-                        className="fi fi-rr-search"
-                        style={styles.searchIcon}
-                      ></i>
-
-                      <input
-                        type="text"
-                        placeholder="Search patient or dentist"
-                        value={searchText}
-                        onChange={(event) => {
-                          setSearchText(event.target.value);
-                          setPendingPage(1);
-                          setQueuePage(1);
-                        }}
-                        style={styles.searchInput}
-                      />
+                      <i className="fi fi-rr-search" style={styles.searchIcon}></i>
+                      <input type="text" placeholder="Search patient or dentist" value={searchText} onChange={(event) => { setSearchText(event.target.value); setPendingPage(1); setQueuePage(1); }} style={styles.searchInput} />
                     </div>
                   </div>
 
                   <div style={styles.rightActions}>
-                    <select
-                      value={dentistFilter}
-                      onChange={(event) => {
-                        setDentistFilter(event.target.value);
-                        setPendingPage(1);
-                        setQueuePage(1);
-                      }}
-                      style={styles.select}
-                    >
+                    <select value={dentistFilter} onChange={(event) => { setDentistFilter(event.target.value); setPendingPage(1); setQueuePage(1); }} style={styles.select}>
                       <option value="all">All Dentist</option>
                       {dentistOptions.map((dentist) => (
-                        <option key={dentist.id} value={dentist.id}>
-                          {dentist.name}
-                        </option>
+                        <option key={dentist.id} value={dentist.id}>{dentist.name}</option>
                       ))}
                     </select>
 
-                    <select
-                      value={treatmentFilter}
-                      onChange={(event) => {
-                        setTreatmentFilter(event.target.value);
-                        setPendingPage(1);
-                        setQueuePage(1);
-                      }}
-                      style={styles.select}
-                    >
+                    <select value={treatmentFilter} onChange={(event) => { setTreatmentFilter(event.target.value); setPendingPage(1); setQueuePage(1); }} style={styles.select}>
                       <option value="">All Treatment</option>
                       {treatmentOptions.map((service) => (
-                        <option key={service.id} value={service.id}>
-                          {service.name}
-                        </option>
+                        <option key={service.id} value={service.id}>{service.name}</option>
                       ))}
                     </select>
 
@@ -1827,17 +1823,7 @@ export default function RecepAppointments() {
                 </div>
 
                 {appointmentsError && (
-                  <div
-                    style={{
-                      marginTop: 14,
-                      color: '#b91c1c',
-                      background: '#fee2e2',
-                      border: '1px solid #fecaca',
-                      borderRadius: 12,
-                      padding: '10px 12px',
-                      fontSize: 13,
-                    }}
-                  >
+                  <div style={{ marginTop: 14, color: '#b91c1c', background: '#fee2e2', border: '1px solid #fecaca', borderRadius: 12, padding: '10px 12px', fontSize: 13 }}>
                     {appointmentsError}
                   </div>
                 )}
@@ -1848,106 +1834,157 @@ export default function RecepAppointments() {
                   <div style={styles.listHeader}>
                     <div>
                       <h3 style={styles.cardTitle}>Pending Appointment</h3>
-                      <p style={styles.cardSubtitle}>
-                        Patients waiting for arrival confirmation.
-                      </p>
+                      <p style={styles.cardSubtitle}>Patients waiting for arrival confirmation.</p>
                     </div>
-
-                    <span style={styles.listCount}>
-                      {filteredPending.length}
-                    </span>
+                    <span style={styles.listCount}>{filteredPending.length}</span>
                   </div>
-
                   <div style={styles.appointmentList}>
                     {appointmentsLoading ? (
-                      <EmptyState
-                        styles={styles}
-                        message="Loading upcoming appointments..."
-                      />
+                      <EmptyState styles={styles} message="Loading upcoming appointments..." />
                     ) : pagedPending.length === 0 ? (
-                      <EmptyState
-                        styles={styles}
-                        message="No pending appointments found."
-                      />
+                      <EmptyState styles={styles} message="No pending appointments found." />
                     ) : (
                       pagedPending.map((appointment) => (
-                        <PendingAppointmentCard
-                          key={appointment.id}
-                          styles={styles}
-                          appointment={appointment}
-                          openDropdownId={openDropdownId}
-                          setOpenDropdownId={setOpenDropdownId}
-                          handlePendingAction={handlePendingAction}
-                          onReschedule={openRescheduleModal}
-                          isUpdating={
-                            String(updatingId) === String(appointment.id)
-                          }
-                        />
+                        <PendingAppointmentCard key={appointment.id} styles={styles} appointment={appointment} openDropdownId={openDropdownId} setOpenDropdownId={setOpenDropdownId} handlePendingAction={handlePendingAction} onReschedule={openRescheduleModal} isUpdating={String(updatingId) === String(appointment.id)} />
                       ))
                     )}
                   </div>
-
-                  <Pagination
-                    styles={styles}
-                    page={safePendingPage}
-                    totalPages={pendingTotalPages}
-                    onPrev={() => setPendingPage((page) => Math.max(page - 1, 1))}
-                    onNext={() =>
-                      setPendingPage((page) =>
-                        Math.min(page + 1, pendingTotalPages)
-                      )
-                    }
-                  />
+                  <Pagination styles={styles} page={safePendingPage} totalPages={pendingTotalPages} onPrev={() => setPendingPage((page) => Math.max(page - 1, 1))} onNext={() => setPendingPage((page) => Math.min(page + 1, pendingTotalPages))} />
                 </div>
 
                 <div style={styles.appointmentCard}>
                   <div style={styles.listHeader}>
                     <div>
                       <h3 style={styles.cardTitle}>Appointment Queue</h3>
-                      <p style={styles.cardSubtitle}>
-                        Arrived patients ready for service.
-                      </p>
+                      <p style={styles.cardSubtitle}>Arrived patients ready for service.</p>
                     </div>
-
                     <span style={styles.listCount}>{filteredQueue.length}</span>
                   </div>
-
                   <div style={styles.appointmentList}>
                     {appointmentsLoading ? (
-                      <EmptyState
-                        styles={styles}
-                        message="Loading completed visits..."
-                      />
+                      <EmptyState styles={styles} message="Loading completed visits..." />
                     ) : pagedQueue.length === 0 ? (
                       <EmptyState styles={styles} message="No patients in queue." />
                     ) : (
                       pagedQueue.map((appointment) => (
-                        <QueueAppointmentCard
-                          key={appointment.id}
-                          styles={styles}
-                          appointment={appointment}
-                          isUpdating={
-                            String(updatingId) === String(appointment.id)
-                          }
-                          onComplete={() => completeQueuedAppointment(appointment.id)}
-                          onPayment={() => openPaymentModal(appointment)}
-                        />
+                        <QueueAppointmentCard key={appointment.id} styles={styles} appointment={appointment} isUpdating={String(updatingId) === String(appointment.id)} onComplete={() => completeQueuedAppointment(appointment.id)} onPayment={() => openPaymentModal(appointment)} />
                       ))
                     )}
                   </div>
-
-                  <Pagination
-                    styles={styles}
-                    page={safeQueuePage}
-                    totalPages={queueTotalPages}
-                    onPrev={() => setQueuePage((page) => Math.max(page - 1, 1))}
-                    onNext={() =>
-                      setQueuePage((page) =>
-                        Math.min(page + 1, queueTotalPages)
-                      )
-                    }
-                  />
+                  <Pagination styles={styles} page={safeQueuePage} totalPages={queueTotalPages} onPrev={() => setQueuePage((page) => Math.max(page - 1, 1))} onNext={() => setQueuePage((page) => Math.min(page + 1, queueTotalPages))} />
                 </div>
+              </div>
+            </section>
+          )}
+
+          {activeView === 'history' && (
+            <section style={styles.queueWrapper}>
+              <div style={styles.dashboardCard}>
+                <div style={styles.cardHeader}>
+                  <div>
+                    <h3 style={styles.cardTitle}>Appointment History</h3>
+                    <p style={styles.cardSubtitle}>Review completed, no-show, and cancelled appointments from your assigned branch.</p>
+                  </div>
+
+                  <span style={styles.listCount}>{filteredHistory.length}</span>
+                </div>
+
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'end', gap: 10, marginTop: 18, marginBottom: 18 }}>
+                  <div style={{ ...styles.searchBox, flex: '1 1 180px', minWidth: 160 }}>
+                    <i className="fi fi-rr-search" style={styles.searchIcon}></i>
+                    <input type="text" placeholder="Search patient name" value={searchText} onChange={(event) => { setSearchText(event.target.value); setHistoryPage(1); }} style={styles.searchInput} />
+                  </div>
+
+                  <div style={{ display: 'flex', flex: '1 1 260px', gap: 8 }}>
+                    <div style={{ flex: 1, minWidth: 110 }}>
+                      <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#5b3545', marginBottom: 6 }}>Start Date</label>
+                      <input type="date" value={historyStartDate} max={historyEndDate || undefined} onChange={(event) => { setHistoryStartDate(event.target.value); setHistoryPage(1); }} style={{ ...styles.select, width: '100%', boxSizing: 'border-box' }} />
+                    </div>
+
+                    <div style={{ flex: 1, minWidth: 110 }}>
+                      <label style={{ display: 'block', fontSize: 12, fontWeight: 600, color: '#5b3545', marginBottom: 6 }}>End Date</label>
+                      <input type="date" value={historyEndDate} min={historyStartDate || undefined} onChange={(event) => { setHistoryEndDate(event.target.value); setHistoryPage(1); }} style={{ ...styles.select, width: '100%', boxSizing: 'border-box' }} />
+                    </div>
+                  </div>
+
+                  <select value={dentistFilter} onChange={(event) => { setDentistFilter(event.target.value); setHistoryPage(1); }} style={{ ...styles.select, flex: '1 1 140px', minWidth: 130 }}>
+                    <option value="all">All Dentists</option>
+                    {dentistOptions.map((dentist) => (
+                      <option key={dentist.id} value={dentist.id}>{dentist.name}</option>
+                    ))}
+                  </select>
+
+                  <select value={treatmentFilter} onChange={(event) => { setTreatmentFilter(event.target.value); setHistoryPage(1); }} style={{ ...styles.select, flex: '1 1 140px', minWidth: 130 }}>
+                    <option value="">All Treatments</option>
+                    {treatmentOptions.map((service) => (
+                      <option key={service.id} value={service.id}>{service.name}</option>
+                    ))}
+                  </select>
+
+                  <select value={historyStatusFilter} onChange={(event) => { setHistoryStatusFilter(event.target.value); setHistoryPage(1); }} style={{ ...styles.select, flex: '1 1 130px', minWidth: 120 }}>
+                    <option value="all">All Status</option>
+                    <option value="completed">Completed</option>
+                    <option value="no_show">No Show</option>
+                    <option value="cancelled">Cancelled</option>
+                  </select>
+
+                  <button type="button" onClick={exportHistoryToPDF} style={{ height: 40, padding: '0 18px', border: 'none', borderRadius: 8, background: 'linear-gradient(135deg, #dc2626 0%, #991b1b 100%)', color: '#ffffff', fontWeight: 700, fontSize: 13, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 3px 8px rgba(153, 27, 27, 0.22)' }}>
+                    <i className="fi fi-rr-file-pdf"></i>
+                    Export PDF
+                  </button>
+                </div>
+
+                {appointmentsLoading ? (
+                  <EmptyState styles={styles} message="Loading appointment history..." />
+                ) : (
+                  <>
+                    <div style={{ width: '100%', overflowX: 'auto', border: '1px solid #edf0f5', borderRadius: 10, background: '#ffffff' }}>
+                      <table style={styles.patientTable}>
+                        <thead>
+                          <tr style={styles.tr}>
+                            <th style={styles.th}>Patient Name</th>
+                            <th style={styles.th}>Date & Time</th>
+                            <th style={styles.th}>Dentist</th>
+                            <th style={styles.th}>Treatment</th>
+                            <th style={styles.th}>Payment</th>
+                            <th style={styles.th}>Status</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {pagedHistory.length === 0 ? (
+                            <tr style={styles.tr}>
+                              <td colSpan={6} style={styles.emptyCell}>No appointment history found for the selected filters.</td>
+                            </tr>
+                          ) : (
+                            pagedHistory.map((appointment) => {
+                              const status = String(appointment.status || '').toLowerCase();
+                              const statusColor = status === 'completed' ? '#15803d' : status === 'no_show' ? '#d97706' : '#dc2626';
+                              const appointmentDate = appointment.sourceDateKey || appointment.fullDate || '-';
+
+                              return (
+                                <tr key={appointment.id} style={styles.tr}>
+                                  <td style={styles.td}>{appointment.name}</td>
+                                  <td style={styles.td}>{appointmentDate} · {appointment.time || '-'}</td>
+                                  <td style={styles.td}>{appointment.doctor}</td>
+                                  <td style={styles.td}>{appointment.treatment}</td>
+                                  <td style={styles.td}>{appointment.paymentMethodLabel || 'Not recorded'}</td>
+                                  <td style={styles.td}>
+                                    <span style={{ display: 'inline-block', padding: '5px 10px', borderRadius: 20, background: `${statusColor}15`, color: statusColor, fontSize: 12, fontWeight: 700, whiteSpace: 'nowrap' }}>{formatStatus(status)}</span>
+                                  </td>
+                                </tr>
+                              );
+                            })
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginTop: 18 }}>
+                      <span style={{ fontSize: 12, color: '#64748b' }}>Showing {filteredHistory.length === 0 ? 0 : (safeHistoryPage - 1) * historyPerPage + 1}–{Math.min(safeHistoryPage * historyPerPage, filteredHistory.length)} of {filteredHistory.length} appointments</span>
+                      <Pagination styles={styles} page={safeHistoryPage} totalPages={historyTotalPages} onPrev={() => setHistoryPage((page) => Math.max(page - 1, 1))} onNext={() => setHistoryPage((page) => Math.min(page + 1, historyTotalPages))} />
+                    </div>
+                  </>
+                )}
               </div>
             </section>
           )}
@@ -2065,45 +2102,14 @@ export default function RecepAppointments() {
                 </div>
               )}
 
-              <input
-                type="number"
-                min="1"
-                value={paymentModal.amount}
-                onChange={(event) =>
-                  setPaymentModal((current) => ({
-                    ...current,
-                    amount: event.target.value,
-                  }))
-                }
-                placeholder="Amount"
-                style={{
-                  ...styles.searchInput,
-                  width: '100%',
-                  height: 43,
-                  border: '1px solid #dbe3ef',
-                  borderRadius: 14,
-                  padding: '0 13px',
-                  boxSizing: 'border-box',
-                }}
-              />
+              <input type="number" min="1" value={paymentModal.amount} onChange={(event) => setPaymentModal((current) => ({ ...current, amount: event.target.value }))} placeholder="Amount" style={{ ...styles.searchInput, width: '100%', height: 43, border: '1px solid #dbe3ef', borderRadius: 14, padding: '0 13px', boxSizing: 'border-box' }} />
             </div>
 
             <div style={styles.modalActions}>
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.cancelBtn }}
-                onClick={closePaymentModal}
-                disabled={paymentModal.saving}
-              >
+              <button type="button" style={{ ...styles.modalButton, ...styles.cancelBtn }} onClick={closePaymentModal} disabled={paymentModal.saving}>
                 Cancel
               </button>
-
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.modalGoldBtn }}
-                onClick={savePaymentMode}
-                disabled={paymentModal.saving}
-              >
+              <button type="button" style={{ ...styles.modalButton, ...styles.modalGoldBtn }} onClick={savePaymentMode} disabled={paymentModal.saving}>
                 {paymentModal.saving ? 'Saving...' : 'Save Payment'}
               </button>
             </div>
@@ -2419,45 +2425,19 @@ export default function RecepAppointments() {
               <div style={{ ...scheduleStyles.field, marginTop: 18 }}>
                 <div style={styles.reasonHeaderRow}>
                   <label style={scheduleStyles.label}>Reschedule Reason</label>
-                  <button
-                    type="button"
-                    style={styles.reasonTemplateBtn}
-                    onClick={() => {
-                      if (rescheduleReasonText.trim()) return;
-                      setRescheduleReasonText('Patient requested to reschedule.');
-                    }}
-                  >
+                  <button type="button" style={styles.reasonTemplateBtn} onClick={() => { if (rescheduleReasonText.trim()) return; setRescheduleReasonText('Patient requested to reschedule.'); }}>
                     Use template
                   </button>
                 </div>
-
-                <textarea
-                  value={rescheduleReasonText}
-                  onChange={(event) => setRescheduleReasonText(event.target.value)}
-                  placeholder="Add a reason for rescheduling (optional)"
-                  style={{ ...scheduleStyles.input, ...scheduleStyles.textarea }}
-                />
+                <textarea value={rescheduleReasonText} onChange={(event) => setRescheduleReasonText(event.target.value)} placeholder="Add a reason for rescheduling (optional)" style={{ ...scheduleStyles.input, ...scheduleStyles.textarea }} />
               </div>
 
               <div style={styles.rescheduleActions}>
-                <button
-                  type="button"
-                  style={styles.modalDangerBtn}
-                  onClick={requestCloseRescheduleModal}
-                  disabled={rescheduleModal.saving}
-                >
+                <button type="button" style={styles.modalDangerBtn} onClick={requestCloseRescheduleModal} disabled={rescheduleModal.saving}>
                   Cancel
                 </button>
 
-                <button
-                  type="button"
-                  style={{
-                    ...styles.modalPrimaryBtn,
-                    ...(rescheduleModal.saving ? styles.pageBtnDisabled : {}),
-                  }}
-                  onClick={handleConfirmReschedule}
-                  disabled={rescheduleModal.saving}
-                >
+                <button type="button" style={{ ...styles.modalPrimaryBtn, ...(rescheduleModal.saving ? styles.pageBtnDisabled : {}) }} onClick={handleConfirmReschedule} disabled={rescheduleModal.saving}>
                   {rescheduleModal.saving ? 'Rescheduling...' : 'Reschedule'}
                 </button>
               </div>
@@ -2492,33 +2472,12 @@ export default function RecepAppointments() {
             )}
 
             <div style={styles.modalActions}>
-              <button
-                type="button"
-                style={{
-                  ...styles.modalButton,
-                  ...(confirmActionModal.type === 'reschedule'
-                    ? styles.logoutBtn
-                    : styles.cancelBtn),
-                }}
-                onClick={closeConfirmActionModal}
-                disabled={rescheduleModal.saving || Boolean(updatingId)}
-              >
+              <button type="button" style={{ ...styles.modalButton, ...(confirmActionModal.type === 'reschedule' ? styles.logoutBtn : styles.cancelBtn) }} onClick={closeConfirmActionModal} disabled={rescheduleModal.saving || Boolean(updatingId)}>
                 Cancel
               </button>
 
-              <button
-                type="button"
-                style={{
-                  ...styles.modalButton,
-                  ...styles.modalGoldBtn,
-                  ...((rescheduleModal.saving || Boolean(updatingId)) ? styles.pageBtnDisabled : {}),
-                }}
-                onClick={executeConfirmedAction}
-                disabled={rescheduleModal.saving || Boolean(updatingId)}
-              >
-                {rescheduleModal.saving || Boolean(updatingId)
-                  ? 'Saving...'
-                  : confirmActionModal.confirmText}
+              <button type="button" style={{ ...styles.modalButton, ...styles.modalGoldBtn, ...((rescheduleModal.saving || Boolean(updatingId)) ? styles.pageBtnDisabled : {}) }} onClick={executeConfirmedAction} disabled={rescheduleModal.saving || Boolean(updatingId)}>
+                {rescheduleModal.saving || Boolean(updatingId) ? 'Saving...' : confirmActionModal.confirmText}
               </button>
             </div>
           </div>
@@ -2540,19 +2499,11 @@ export default function RecepAppointments() {
             </p>
 
             <div style={styles.modalActions}>
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.cancelBtn }}
-                onClick={() => setRescheduleCancelConfirm(false)}
-              >
+              <button type="button" style={{ ...styles.modalButton, ...styles.cancelBtn }} onClick={() => setRescheduleCancelConfirm(false)}>
                 No
               </button>
 
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.logoutBtn }}
-                onClick={closeRescheduleModal}
-              >
+              <button type="button" style={{ ...styles.modalButton, ...styles.logoutBtn }} onClick={closeRescheduleModal}>
                 Yes, Cancel
               </button>
             </div>
@@ -2564,29 +2515,18 @@ export default function RecepAppointments() {
         <div style={styles.modal} onClick={handleModalOverlayClick}>
           <div style={styles.modalContent}>
             <div style={styles.modalIcon}>
-              <i
-                className="fi fi-rr-sign-out-alt"
-                style={styles.modalIconText}
-              ></i>
+              <i className="fi fi-rr-sign-out-alt" style={styles.modalIconText}></i>
             </div>
 
             <h2 style={styles.modalTitle}>Confirm Logout</h2>
             <p style={styles.modalText}>Are you sure you want to log out?</p>
 
             <div style={styles.modalActions}>
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.cancelBtn }}
-                onClick={closeLogoutModal}
-              >
+              <button type="button" style={{ ...styles.modalButton, ...styles.cancelBtn }} onClick={closeLogoutModal}>
                 Cancel
               </button>
 
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.logoutBtn }}
-                onClick={handleLogout}
-              >
+              <button type="button" style={{ ...styles.modalButton, ...styles.logoutBtn }} onClick={handleLogout}>
                 Logout
               </button>
             </div>
@@ -2595,21 +2535,8 @@ export default function RecepAppointments() {
       )}
 
       {showKitModal && selectedKitAppointment && (
-        <div
-          style={styles.modal}
-          onClick={(event) => {
-            if (event.target === event.currentTarget) requestCloseKitModal();
-          }}
-        >
-          <div
-            style={{
-              ...styles.modalContentReschedule,
-              maxWidth: '680px',
-              width: '92vw',
-              maxHeight: '80vh',
-            }}
-            onClick={(event) => event.stopPropagation()}
-          >
+        <div style={styles.modal} onClick={(event) => { if (event.target === event.currentTarget) requestCloseKitModal(); }}>
+          <div style={{ ...styles.modalContentReschedule, maxWidth: '680px', width: '92vw', maxHeight: '80vh' }} onClick={(event) => event.stopPropagation()}>
             <div style={styles.modalHeaderRow}>
               <div>
                 <h2 style={styles.modalHeaderTitle}>Service Kit</h2>
@@ -2658,9 +2585,7 @@ export default function RecepAppointments() {
               <p style={{ ...styles.scheduleDetail, color: '#b91c1c' }}>{kitError}</p>
             ) : kitItems.length === 0 ? (
               <p style={styles.scheduleDetail}>
-                {/consultation/i.test(String(selectedKitAppointment?.treatment || ''))
-                  ? 'No inventory items was used for consultation service.'
-                  : 'No items defined for this service kit.'}
+                {/consultation/i.test(String(selectedKitAppointment?.treatment || '')) ? 'No inventory items was used for consultation service.' : 'No items defined for this service kit.'}
               </p>
             ) : (
               <div style={{ overflowX: 'auto' }}>
@@ -2688,9 +2613,7 @@ export default function RecepAppointments() {
                         </td>
                         <td style={{ padding: '10px 12px', borderBottom: '1px solid #f1f5f9' }}>{item.category || '-'}</td>
                         <td style={{ padding: '10px 12px', borderBottom: '1px solid #f1f5f9', color: '#374151' }}>
-                          {item.current_stock !== null && item.current_stock !== undefined
-                            ? item.current_stock
-                            : <span style={{ color: '#94a3b8' }}>—</span>}
+                          {item.current_stock !== null && item.current_stock !== undefined ? item.current_stock : <span style={{ color: '#94a3b8' }}>—</span>}
                         </td>
                         <td style={{ padding: '10px 12px', borderBottom: '1px solid #f1f5f9' }}>
                           {kitAlreadySubmitted && !kitEditMode ? (
@@ -2738,12 +2661,7 @@ export default function RecepAppointments() {
             {!kitLoading && !kitError && kitItems.length > 0 && (
               <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 14, gap: 10 }}>
                 {(!kitAlreadySubmitted || kitEditMode) && (
-                  <button
-                    type="button"
-                    style={styles.modalSecondaryBtn}
-                    onClick={requestCloseKitModal}
-                    disabled={kitSubmitting}
-                  >
+                  <button type="button" style={styles.modalSecondaryBtn} onClick={requestCloseKitModal} disabled={kitSubmitting}>
                     Cancel
                   </button>
                 )}
@@ -2799,19 +2717,11 @@ export default function RecepAppointments() {
             </p>
 
             <div style={styles.modalActions}>
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.cancelBtn }}
-                onClick={closeKitAddConfirmModal}
-              >
+              <button type="button" style={{ ...styles.modalButton, ...styles.cancelBtn }} onClick={closeKitAddConfirmModal}>
                 No
               </button>
 
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.modalGoldBtn }}
-                onClick={confirmAddKitModal}
-              >
+              <button type="button" style={{ ...styles.modalButton, ...styles.modalGoldBtn }} onClick={confirmAddKitModal}>
                 Yes, Add
               </button>
             </div>
@@ -2834,19 +2744,11 @@ export default function RecepAppointments() {
             </p>
 
             <div style={styles.modalActions}>
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.cancelBtn }}
-                onClick={closeKitEditConfirmModal}
-              >
+              <button type="button" style={{ ...styles.modalButton, ...styles.cancelBtn }} onClick={closeKitEditConfirmModal}>
                 No
               </button>
 
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.modalGoldBtn }}
-                onClick={confirmEditKitModal}
-              >
+              <button type="button" style={{ ...styles.modalButton, ...styles.modalGoldBtn }} onClick={confirmEditKitModal}>
                 Yes, Edit
               </button>
             </div>
@@ -2876,21 +2778,11 @@ export default function RecepAppointments() {
             </div>
 
             <div style={styles.modalActions}>
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.cancelBtn }}
-                onClick={closeKitUpdateConfirmModal}
-                disabled={kitSubmitting}
-              >
+              <button type="button" style={{ ...styles.modalButton, ...styles.cancelBtn }} onClick={closeKitUpdateConfirmModal} disabled={kitSubmitting}>
                 Cancel
               </button>
 
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.modalGoldBtn }}
-                onClick={confirmUpdateKitModal}
-                disabled={kitSubmitting}
-              >
+              <button type="button" style={{ ...styles.modalButton, ...styles.modalGoldBtn }} onClick={confirmUpdateKitModal} disabled={kitSubmitting}>
                 Yes, Save
               </button>
             </div>
@@ -2922,21 +2814,11 @@ export default function RecepAppointments() {
             </div>
 
             <div style={styles.modalActions}>
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.cancelBtn }}
-                onClick={closeKitSubmitConfirmModal}
-                disabled={kitSubmitting}
-              >
+              <button type="button" style={{ ...styles.modalButton, ...styles.cancelBtn }} onClick={closeKitSubmitConfirmModal} disabled={kitSubmitting}>
                 No
               </button>
 
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.modalGoldBtn }}
-                onClick={confirmSubmitKitModal}
-                disabled={kitSubmitting}
-              >
+              <button type="button" style={{ ...styles.modalButton, ...styles.modalGoldBtn }} onClick={confirmSubmitKitModal} disabled={kitSubmitting}>
                 Yes, Submit
               </button>
             </div>
@@ -2969,28 +2851,30 @@ export default function RecepAppointments() {
               {kitAlreadySubmitted && !kitEditMode ? 'Close Service Kit' : 'Cancel Service Kit'}
             </h2>
             <p style={styles.modalText}>
-              {kitAlreadySubmitted && !kitEditMode
-                ? 'Do you want to close this service kit?'
-                : 'Are you sure you want to cancel? Any unsaved service kit details will be discarded.'}
+              {kitAlreadySubmitted && !kitEditMode ? 'Do you want to close this service kit?' : 'Are you sure you want to cancel? Any unsaved service kit details will be discarded.'}
             </p>
 
             <div style={styles.modalActions}>
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.cancelBtn }}
-                onClick={closeKitCancelConfirmModal}
-              >
+              <button type="button" style={{ ...styles.modalButton, ...styles.cancelBtn }} onClick={closeKitCancelConfirmModal}>
                 No
               </button>
 
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.logoutBtn }}
-                onClick={confirmCancelKitModal}
-              >
+              <button type="button" style={{ ...styles.modalButton, ...styles.logoutBtn }} onClick={confirmCancelKitModal}>
                 {kitAlreadySubmitted && !kitEditMode ? 'Yes, Close' : 'Yes, Cancel'}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+      {historyExportModal.show && (
+        <div onClick={() => setHistoryExportModal({ show: false, title: '', message: '', type: 'error' })} style={{ position: 'fixed', inset: 0, background: 'rgba(30, 15, 22, 0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, padding: 20 }}>
+          <div onClick={(event) => event.stopPropagation()} style={{ width: '100%', maxWidth: 420, background: '#ffffff', borderRadius: 16, padding: 28, textAlign: 'center', boxShadow: '0 15px 40px rgba(0,0,0,0.2)' }}>
+            <div style={{ width: 58, height: 58, borderRadius: '50%', background: historyExportModal.type === 'warning' ? '#fff7e6' : '#fff0f0', color: historyExportModal.type === 'warning' ? '#d49b25' : '#dc2626', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 16px', fontSize: 26 }}>
+              <i className={historyExportModal.type === 'warning' ? 'fi fi-rr-info' : 'fi fi-rr-exclamation'}></i>
+            </div>
+            <h3 style={{ margin: '0 0 10px', color: '#3b1525', fontSize: 20, fontWeight: 700 }}>{historyExportModal.title}</h3>
+            <p style={{ margin: '0 0 24px', color: '#916777', fontSize: 14, lineHeight: 1.6 }}>{historyExportModal.message}</p>
+            <button type="button" onClick={() => setHistoryExportModal({ show: false, title: '', message: '', type: 'error' })} style={{ width: '100%', padding: '12px 20px', border: 'none', borderRadius: 9, background: 'linear-gradient(135deg, #800f3f, #a32659)', color: '#ffffff', fontWeight: 700, fontSize: 14, cursor: 'pointer' }}>Okay</button>
           </div>
         </div>
       )}
@@ -3010,13 +2894,12 @@ function PendingAppointmentCard({
   const isOpen = String(openDropdownId) === String(appointment.id);
   const todayDateKey = toDateKey(new Date());
   const scheduleDateKey = appointment.sourceDateKey || appointment.fullDate;
+
   const canMarkArrivedToday = scheduleDateKey === todayDateKey;
+  const canMarkNoShow = Boolean(scheduleDateKey) && scheduleDateKey < todayDateKey;
 
   return (
-    <div style={{
-      ...styles.appointment,
-      ...styles.pendingStyle,
-    }}>
+    <div style={{ ...styles.appointment, ...styles.pendingStyle }}>
       <div style={styles.appointmentInfo}>
         <div style={styles.dateBox}>
           <div style={styles.week}>{appointment.date}</div>
@@ -3047,84 +2930,37 @@ function PendingAppointmentCard({
           )}
 
           <div style={styles.gridInfo}>
-            <InfoRow
-              styles={styles}
-              icon="fi fi-rr-clock-three"
-              text={appointment.time}
-            />
-
-            <InfoRow
-              styles={styles}
-              icon="fi fi-rr-stethoscope"
-              text={appointment.doctor}
-            />
-
-            <InfoRow
-              styles={styles}
-              icon="fi fi-rr-tooth"
-              text={appointment.treatment}
-            />
+            <InfoRow styles={styles} icon="fi fi-rr-clock-three" text={appointment.time} />
+            <InfoRow styles={styles} icon="fi fi-rr-stethoscope" text={appointment.doctor} />
+            <InfoRow styles={styles} icon="fi fi-rr-tooth" text={appointment.treatment} />
           </div>
         </div>
       </div>
 
       <div style={styles.editActions}>
         <div style={styles.editDropdown}>
-          <button
-            type="button"
-            disabled={isUpdating}
-            style={{
-              ...styles.editBtn,
-              ...(isUpdating ? styles.pageBtnDisabled : {}),
-            }}
-            onClick={() =>
-              setOpenDropdownId(isOpen ? null : appointment.id)
-            }
-          >
+          <button type="button" disabled={isUpdating} style={{ ...styles.editBtn, ...(isUpdating ? styles.pageBtnDisabled : {}) }} onClick={() => setOpenDropdownId(isOpen ? null : appointment.id)}>
             {isUpdating ? 'Saving...' : 'Edit'}
           </button>
 
           {isOpen && (
             <div style={styles.editDropdownMenu}>
-              <button
-                type="button"
-                disabled={!canMarkArrivedToday}
-                style={{
-                  ...styles.editDropdownItem,
-                  ...(!canMarkArrivedToday ? styles.pageBtnDisabled : {}),
-                }}
-                onClick={() => handlePendingAction('arrived', appointment.id)}
-              >
+              <button type="button" disabled={!canMarkArrivedToday || isUpdating} style={{ ...styles.editDropdownItem, ...(!canMarkArrivedToday || isUpdating ? styles.pageBtnDisabled : {})}} onClick={() => handlePendingAction('arrived', appointment.id)}>
                 <i className="fi fi-rr-check"></i>
                 Mark Arrived
               </button>
 
-              <button
-                type="button"
-                style={styles.editDropdownItem}
-                onClick={() => onReschedule && onReschedule(appointment)}
-              >
+              <button type="button" style={styles.editDropdownItem} onClick={() => onReschedule && onReschedule(appointment)}>
                 <i className="fi fi-rr-calendar-pen"></i>
                 Reschedule
               </button>
 
-              <button
-                type="button"
-                style={{ ...styles.editDropdownItem, color: '#d97706' }}
-                onClick={() => handlePendingAction('no_show', appointment.id)}
-              >
+              <button type="button" disabled={!canMarkNoShow || isUpdating} style={{ ...styles.editDropdownItem, color: canMarkNoShow ? '#d97706' : '#94a3b8', ...(!canMarkNoShow || isUpdating ? styles.pageBtnDisabled : {}) }} onClick={() => handlePendingAction('no_show', appointment.id)}>
                 <i className="fi fi-rr-user-slash"></i>
                 Mark No-Show
               </button>
 
-              <button
-                type="button"
-                style={{
-                  ...styles.editDropdownItem,
-                  ...styles.editDropdownDanger,
-                }}
-                onClick={() => handlePendingAction('cancel', appointment.id)}
-              >
+              <button type="button" style={{ ...styles.editDropdownItem, ...styles.editDropdownDanger }} onClick={() => handlePendingAction('cancel', appointment.id)}>
                 <i className="fi fi-rr-cross-circle"></i>
                 Cancel Appointment
               </button>
@@ -3132,6 +2968,9 @@ function PendingAppointmentCard({
           )}
         </div>
       </div>
+
+
+
     </div>
   );
 }
@@ -3162,30 +3001,11 @@ function QueueAppointmentCard({
       </div>
 
       <div style={styles.actions}>
-        <button
-          type="button"
-          style={{
-            ...styles.btn,
-            ...styles.btnProceed,
-            ...(isCompleted ? styles.btnProceedCompleted : {}),
-            ...(isUpdating ? styles.pageBtnDisabled : {}),
-          }}
-          disabled={isCompleted || isUpdating}
-          onClick={onComplete}
-        >
+        <button type="button" style={{ ...styles.btn, ...styles.btnProceed, ...(isCompleted ? styles.btnProceedCompleted : {}), ...(isUpdating ? styles.pageBtnDisabled : {}) }} disabled={isCompleted || isUpdating} onClick={onComplete}>
           {isUpdating ? 'Saving...' : isCompleted ? 'Completed' : 'Completed'}
         </button>
 
-        <button
-          type="button"
-          style={{
-            ...styles.btn,
-            ...styles.btnPay,
-            ...(isCompleted ? styles.btnPayEnabled : styles.pageBtnDisabled),
-          }}
-          disabled={!isCompleted}
-          onClick={onPayment}
-        >
+        <button type="button" style={{ ...styles.btn, ...styles.btnPay, ...(isCompleted ? styles.btnPayEnabled : styles.pageBtnDisabled) }} disabled={!isCompleted} onClick={onPayment}>
           Mode of Payment
         </button>
       </div>
@@ -3205,14 +3025,7 @@ function InfoRow({ styles, icon, text }) {
 function Pagination({ styles, page, totalPages, onPrev, onNext }) {
   return (
     <div style={styles.pagination}>
-      <button
-        type="button"
-        style={{ ...styles.pageBtn, ...styles.prevPageBtn,
-          ...(page <= 1 ? styles.pageBtnDisabled : {}),
-        }}
-        disabled={page <= 1}
-        onClick={onPrev}
-      >
+      <button type="button" style={{ ...styles.pageBtn, ...styles.prevPageBtn, ...(page <= 1 ? styles.pageBtnDisabled : {}) }} disabled={page <= 1} onClick={onPrev}>
         Previous
       </button>
 
@@ -3220,16 +3033,7 @@ function Pagination({ styles, page, totalPages, onPrev, onNext }) {
         Page {page} of {totalPages}
       </span>
 
-      <button
-        type="button"
-        style={{ ...styles.pageBtn, ...styles.nextPageBtn,
-          ...(page >= totalPages || totalPages === 0
-            ? styles.pageBtnDisabled
-            : {}),
-        }}
-        disabled={page >= totalPages || totalPages === 0}
-        onClick={onNext}
-      >
+      <button type="button" style={{ ...styles.pageBtn, ...styles.nextPageBtn, ...(page >= totalPages || totalPages === 0 ? styles.pageBtnDisabled : {}) }} disabled={page >= totalPages || totalPages === 0} onClick={onNext}>
         Next
       </button>
     </div>
@@ -3257,79 +3061,26 @@ function normalizeAppointments(items) {
   }
 
   return items.map((item, index) => {
-    const rawDateTime =
-      item.start_time ||
-      item.startTime ||
-      item.datetime ||
-      item.dateTime ||
-      item.appointmentDateTime ||
-      item.schedule ||
-      '';
+    const rawDateTime = item.start_time || item.startTime || item.datetime || item.dateTime || item.appointmentDateTime || item.schedule || '';
+    const displayDate = buildDateParts(rawDateTime, item.date, item.day, item.time);
 
-    const displayDate = buildDateParts(
-      rawDateTime,
-      item.date,
-      item.day,
-      item.time
-    );
-
-    const unifiedNote =
-      item.dentist_note ||
-      item.dentistNote ||
-      item.note ||
-      item.notes ||
-      '';
-    const scheduleMeta = normalizeRescheduleScheduleMeta(
-      extractRescheduleScheduleMeta(unifiedNote),
-      displayDate
-    );
+    const unifiedNote = item.dentist_note || item.dentistNote || item.note || item.notes || '';
+    const scheduleMeta = normalizeRescheduleScheduleMeta(extractRescheduleScheduleMeta(unifiedNote), displayDate);
     const hasRescheduleText = /reschedul/i.test(unifiedNote);
-    const isRescheduledPending =
-      String(item.status || '').toLowerCase() === 'scheduled' &&
-      (Boolean(scheduleMeta.rescheduledSchedule) || hasRescheduleText);
-    const rescheduleTypeLabel = getRescheduleTypeLabel(
-      item.rescheduled_by_role ||
-      item.rescheduledByRole ||
-      scheduleMeta.rescheduledBy ||
-      ''
-    );
+    const isRescheduledPending = String(item.status || '').toLowerCase() === 'scheduled' && (Boolean(scheduleMeta.rescheduledSchedule) || hasRescheduleText);
+    const rescheduleTypeLabel = getRescheduleTypeLabel(item.rescheduled_by_role || item.rescheduledByRole || scheduleMeta.rescheduledBy || '');
 
-    const normalizedBranchId =
-      Number(
-        item.branch_id ||
-        item.branchId ||
-        item.branch?.id ||
-        item.branch?.branch_id ||
-        0
-      ) || null;
+    const normalizedBranchId = Number(item.branch_id || item.branchId || item.branch?.id || item.branch?.branch_id || 0 ) || null;
 
     return {
       id: item.id || item.appointmentId || index + 1,
       patientId: item.patient_id || item.patientId || item.patient?.id || '',
       branchId: normalizedBranchId,
-      name:
-        item.name ||
-        item.patient_name ||
-        item.patientName ||
-        item.patient ||
-        item.fullName ||
-        'Unnamed Patient',
+      name: item.name || item.patient_name || item.patientName || item.patient || item.fullName || 'Unnamed Patient',
       dentistId: String(item.dentist_id || item.dentistId || item.doctorId || ''),
       serviceId: String(item.service_id || item.serviceId || item.treatmentId || ''),
-      doctor:
-        item.dentist_name ||
-        item.doctorName ||
-        item.dentistName ||
-        item.doctor ||
-        item.dentist ||
-        'Dentist not set',
-      treatment:
-        item.service_name ||
-        item.treatmentName ||
-        item.serviceName ||
-        item.treatment ||
-        item.service ||
-        'Treatment not set',
+      doctor: item.dentist_name || item.doctorName || item.dentistName || item.doctor || item.dentist || 'Dentist not set',
+      treatment: item.service_name || item.treatmentName || item.serviceName || item.treatment || item.service || 'Treatment not set',
       servicePrice: Number(item.service_price || item.price || 0),
       paymentId: item.payment_id || null,
       paymentStatus: item.payment_status || '',
@@ -3344,12 +3095,8 @@ function normalizeAppointments(items) {
       fullDate: displayDate.fullDate,
       sourceDateKey: extractDateKey(rawDateTime),
       status: item.status || 'scheduled',
-      type: isRescheduledPending
-        ? rescheduleTypeLabel
-        : (item.type || item.bookingType || formatStatus(item.status || 'scheduled')),
-      originalSchedule:
-        scheduleMeta.originalSchedule ||
-        `${displayDate.fullDate || '-'} ${displayDate.time || '-'}`,
+      type: isRescheduledPending ? rescheduleTypeLabel : (item.type || item.bookingType || formatStatus(item.status || 'scheduled')),
+      originalSchedule: scheduleMeta.originalSchedule || `${displayDate.fullDate || '-'} ${displayDate.time || '-'}`,
       rescheduledSchedule: scheduleMeta.rescheduledSchedule || '',
       rescheduleReason: scheduleMeta.rescheduleReason || '',
       notes: unifiedNote,
@@ -3438,10 +3185,7 @@ function monthBoundsUTC(date) {
   const monthStart = new Date(year, month, 1);
   const monthEnd = new Date(year, month + 1, 1);
 
-  return {
-    fromUTC: monthStart.toISOString(),
-    toUTC: monthEnd.toISOString(),
-  };
+  return {fromUTC: monthStart.toISOString(), toUTC: monthEnd.toISOString()};
 }
 
 function buildDateParts(rawDateTime, fallbackWeek, fallbackDay, fallbackTime) {
@@ -3475,12 +3219,8 @@ function filterAppointments(data, searchText, dentistFilter, treatmentFilter) {
   return data.filter((appointment) => {
     const searchData = `${appointment.name} ${appointment.doctor} ${appointment.treatment}`.toLowerCase();
     const matchSearch = searchData.includes(search);
-    const matchDentist =
-      dentistFilter === 'all' ||
-      String(appointment.dentistId) === String(dentistFilter);
-    const matchTreatment =
-      !treatmentFilter ||
-      String(appointment.serviceId) === String(treatmentFilter);
+    const matchDentist = dentistFilter === 'all' || String(appointment.dentistId) === String(dentistFilter);
+    const matchTreatment = !treatmentFilter || String(appointment.serviceId) === String(treatmentFilter);
 
     return matchSearch && matchDentist && matchTreatment;
   });
@@ -3728,8 +3468,7 @@ function parseTimeToMinutes(timeString) {
 function formatConsumptionSubmitter(submitter) {
   if (!submitter) return 'Staff';
   const role = String(submitter.role || '').toLowerCase();
-  const roleLabel =
-    role === 'dentist' ? 'Dentist' : role === 'receptionist' ? 'Receptionist' : 'Staff';
+  const roleLabel = role === 'dentist' ? 'Dentist' : role === 'receptionist' ? 'Receptionist' : 'Staff';
   return submitter.name ? `${submitter.name} (${roleLabel})` : roleLabel;
 }
 
@@ -3839,9 +3578,7 @@ function normalizeRescheduleScheduleMeta(scheduleMeta, displayDate) {
 
   return {
     ...scheduleMeta,
-    originalSchedule:
-      shiftScheduleStampByMinutes(scheduleMeta.originalSchedule, 8 * 60) ||
-      scheduleMeta.originalSchedule,
+    originalSchedule: shiftScheduleStampByMinutes(scheduleMeta.originalSchedule, 8 * 60) || scheduleMeta.originalSchedule,
     rescheduledSchedule: expectedCurrentSchedule,
   };
 }
@@ -3915,6 +3652,7 @@ function buildAppointmentStartISO(dateKey, displayTime) {
 
   return date.toISOString();
 }
+
 
 function buildRescheduleNote({
   existing,

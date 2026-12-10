@@ -1,22 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  getCountries,
-  getCountryCallingCode,
-  parsePhoneNumberFromString,
-} from 'libphonenumber-js';
-
-import {
-  createAppointment,
-  getAppointmentMeta,
-  getDentistBusySlots,
-  listAppointments,
-} from '../api/appointments';
-import {
-  createStaffPatient,
-  searchPatients,
-  updatePatientContact,
-} from '../api/patients';
+import { getCountries, getCountryCallingCode, parsePhoneNumberFromString } from 'libphonenumber-js';
+import { createAppointment, getAppointmentMeta, getDentistBusySlots, listAppointments } from '../api/appointments';
+import { createStaffPatient, searchPatients, updatePatientContact } from '../api/patients';
 import createRecepAppointmentFormStyles from '../styles/RecepAppointmentForm';
 
 const months = [
@@ -43,10 +29,7 @@ const appointmentBufferMinutes = 30;
 const currentYear = new Date().getFullYear();
 const yearOptions = Array.from({ length: 11 }, (_, index) => currentYear + index);
 
-const phoneCountries = getCountries().map((country) => ({
-  country,
-  callingCode: getCountryCallingCode(country),
-}));
+const phoneCountries = getCountries().map((country) => ({ country, callingCode: getCountryCallingCode(country) }));
 
 export default function RecepAppointmentForm() {
   const navigate = useNavigate();
@@ -54,9 +37,7 @@ export default function RecepAppointmentForm() {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
-  const [screenWidth, setScreenWidth] = useState(
-    typeof window !== 'undefined' ? window.innerWidth : 1200
-  );
+  const [screenWidth, setScreenWidth] = useState(typeof window !== 'undefined' ? window.innerWidth : 1200);
 
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [showClearConfirmModal, setShowClearConfirmModal] = useState(false);
@@ -102,25 +83,13 @@ export default function RecepAppointmentForm() {
   const isMobile = screenWidth <= 900;
   const isVerySmall = screenWidth <= 560;
 
-  const styles = createRecepAppointmentFormStyles({
-    isMobile,
-    isVerySmall,
-  });
-
-  const timePickerValue =
-    formData.hour !== '' && formData.minute !== ''
-      ? toTimePickerValue(formData.hour, formData.minute)
-      : '';
+  const styles = createRecepAppointmentFormStyles({ isMobile, isVerySmall });
+  const timePickerValue = formData.hour !== '' && formData.minute !== '' ? toTimePickerValue(formData.hour, formData.minute) : '';
   const selectedTime = timePickerValue ? formatTimePickerValue(timePickerValue) : '';
-  const selectedService = useMemo(() => {
-    return services.find((service) => String(service.id) === String(formData.serviceId));
-  }, [services, formData.serviceId]);
-  const selectedBranch = useMemo(() => {
-    return branches.find((branch) => String(branch.id) === String(formData.branchId));
-  }, [branches, formData.branchId]);
-  const selectedDentist = useMemo(() => {
-    return dentists.find((dentist) => String(dentist.id) === String(formData.dentistId));
-  }, [dentists, formData.dentistId]);
+  const selectedService = useMemo(() => services.find((service) => String(service.id) === String(formData.serviceId)), [services, formData.serviceId]);
+  const selectedBranch = useMemo(() => branches.find((branch) => String(branch.id) === String(formData.branchId)), [branches, formData.branchId]);
+  const selectedDentist = useMemo(() => dentists.find((dentist) => String(dentist.id) === String(formData.dentistId)), [dentists, formData.dentistId]);
+  
   const selectedDentistBranchSchedules = useMemo(() => {
     if (!formData.dentistId || !formData.branchId) return [];
     const branchId = Number(formData.branchId);
@@ -128,15 +97,15 @@ export default function RecepAppointmentForm() {
       (entry) => Number(entry.branch_id) === branchId
     );
   }, [dentistScheduleEntries, formData.branchId, formData.dentistId]);
+  
   const selectedDateScheduleEntries = useMemo(() => {
     if (!selectedDate || selectedDentistBranchSchedules.length === 0) return [];
     const weekday = getWeekdayFromDateKey(selectedDate);
     return selectedDentistBranchSchedules.filter((entry) => Number(entry.weekday) === weekday);
   }, [selectedDate, selectedDentistBranchSchedules]);
-  const hasDentistBranchSchedule =
-    !formData.dentistId || !formData.branchId || selectedDentistBranchSchedules.length > 0;
-  const isSelectedDateScheduledForBranch =
-    !formData.dentistId || !formData.branchId || selectedDateScheduleEntries.length > 0;
+  
+  const hasDentistBranchSchedule = !formData.dentistId || !formData.branchId || selectedDentistBranchSchedules.length > 0;
+  const isSelectedDateScheduledForBranch = !formData.dentistId || !formData.branchId || selectedDateScheduleEntries.length > 0;
   const isFormSubmittable = useMemo(() => {
     const nextFieldErrors = validateRequiredPatientFields(formData);
     return (
@@ -156,11 +125,7 @@ export default function RecepAppointmentForm() {
   const appointmentSummaryRows = useMemo(
     () => [
       ['Patient Name', formData.patientName.trim() || 'Not entered'],
-      [
-        'Contact Number',
-        normalizeContactNumber(formData.contactNumber, formData.contactCountry) ||
-          'Not entered',
-      ],
+      ['Contact Number', normalizeContactNumber(formData.contactNumber, formData.contactCountry) || 'Not entered'],
       ['Email', formData.email.trim() || 'Not entered'],
       ['Branch', getBranchLabel(selectedBranch)],
       ['Purpose of Visit', selectedService?.name || 'Not selected'],
@@ -169,17 +134,14 @@ export default function RecepAppointmentForm() {
       ['Time', selectedTime || 'Not selected'],
       ['Note', formData.note.trim() || 'None'],
     ],
+
     [formData, selectedBranch, selectedDate, selectedDentist, selectedService, selectedTime]
   );
 
   const availableServices = useMemo(() => {
     if (!formData.branchId) return services;
     const branchId = Number(formData.branchId);
-    return services.filter((service) =>
-      Array.isArray(service.available_branch_ids)
-        ? service.available_branch_ids.includes(branchId)
-        : true
-    );
+    return services.filter((service) => Array.isArray(service.available_branch_ids) ? service.available_branch_ids.includes(branchId) : true);
   }, [services, formData.branchId]);
 
   const filteredDentists = useMemo(() => {
@@ -188,10 +150,12 @@ export default function RecepAppointmentForm() {
         const sid = Number(formData.serviceId);
         if (!(dentistsByService[d.id] || []).includes(sid)) return false;
       }
+
       if (formData.branchId) {
         const bid = Number(formData.branchId);
         if (!(dentistBranchIds[d.id] || []).includes(bid)) return false;
       }
+
       return true;
     });
   }, [dentists, dentistsByService, dentistBranchIds, formData.serviceId, formData.branchId]);
@@ -205,9 +169,7 @@ export default function RecepAppointmentForm() {
   }, [selectedTime, estimatedDuration]);
 
   const availableSlots = useMemo(() => {
-    const appointmentsForSlots = formData.dentistId
-      ? [...dentistBusySlots, ...dayAppointments]
-      : dayAppointments;
+    const appointmentsForSlots = formData.dentistId ? [...dentistBusySlots, ...dayAppointments] : dayAppointments;
     const slots = computeAvailableSlots({
       appointments: appointmentsForSlots,
       dateKey: selectedDate,
@@ -497,14 +459,8 @@ export default function RecepAppointmentForm() {
     }
 
     if (isPatientRequiredField(field)) {
-      const shouldShowRequiredError =
-        !String(sanitized || '').trim() &&
-        (String(sanitized || '').length > 0 || String(previousValue || '').length > 0);
-      const shouldValidate =
-        touchedFields[field] ||
-        fieldErrors[field] ||
-        shouldShowRequiredError ||
-        (['contactNumber', 'email'].includes(field) && Boolean(String(sanitized || '').trim()));
+      const shouldShowRequiredError = !String(sanitized || '').trim() && (String(sanitized || '').length > 0 || String(previousValue || '').length > 0);
+      const shouldValidate = touchedFields[field] || fieldErrors[field] || shouldShowRequiredError || (['contactNumber', 'email'].includes(field) && Boolean(String(sanitized || '').trim()));
 
       if (shouldShowRequiredError) {
         setTouchedFields((current) => ({ ...current, [field]: true }));
@@ -584,11 +540,8 @@ export default function RecepAppointmentForm() {
   }
 
   function handleSelectSlot(slot) {
-    setFormData((current) => ({
-      ...current,
-      hour: slot.hour,
-      minute: slot.minute,
-    }));
+    setFormData((current) => ({ ...current, hour: slot.hour, minute: slot.minute }));
+    setFieldErrors((current) => ({ ...current, appointmentTime: '' }));
     setFormError('');
   }
 
@@ -721,18 +674,22 @@ export default function RecepAppointmentForm() {
     event.preventDefault();
     setFormError('');
 
-    if (!formData.hour || !formData.minute) {
-      setFormError('Please select an appointment time.');
-      return;
-    }
+    const newFieldErrors = {
+      ...validateRequiredPatientFields(formData),
+      branchId: formData.branchId ? '' : 'Please select a branch.',
+      serviceId: formData.serviceId ? '' : 'Please select a purpose of visit.',
+      dentistId: formData.dentistId ? '' : 'Please select a dentist.',
+      appointmentDate: selectedDate ? '' : 'Please select an appointment date.',
+      appointmentTime: formData.hour && formData.minute ? '' : 'Please select an appointment time.',
+    };
 
-    if (!formData.dentistId || !formData.serviceId) {
-      setFormError('Please complete the dentist and service fields.');
-      return;
-    }
+    setFieldErrors(newFieldErrors);
+    setTouchedFields({ patientName: true, contactNumber: true, email: true });
 
-    if (!formData.branchId) {
-      setFormError('Your receptionist account is not assigned to a branch.');
+    const hasErrors = Object.values(newFieldErrors).some(Boolean);
+
+    if (hasErrors) {
+      setFormError('Please complete all required fields before submitting.');
       return;
     }
 
@@ -743,18 +700,6 @@ export default function RecepAppointmentForm() {
 
     if (!isSelectedDateScheduledForBranch) {
       setFormError('This dentist is not scheduled at this branch on the selected date.');
-      return;
-    }
-
-    const newFieldErrors = validateRequiredPatientFields(formData);
-
-    if (Object.values(newFieldErrors).some(Boolean)) {
-      setFieldErrors(newFieldErrors);
-      setTouchedFields({
-        patientName: true,
-        contactNumber: true,
-        email: true,
-      });
       return;
     }
 
@@ -855,199 +800,69 @@ export default function RecepAppointmentForm() {
               <h3 style={styles.panelTitle}>Patient Information</h3>
 
               <div style={styles.field}>
-                <label style={styles.label}>
-                  Patient Name <span style={styles.required}>*</span>
-                </label>
-
-                <input
-                  type="text"
-                  name="patientName"
-                  placeholder="Enter patient name"
-                  value={formData.patientName}
-                  onChange={(event) =>
-                    handleInputChange('patientName', event.target.value)
-                  }
-                  onKeyDown={(event) => handleRequiredKeyDown('patientName', event)}
-                  onBlur={() => handleFieldBlur('patientName')}
-                  required
-                  style={{
-                    ...styles.input,
-                    ...(fieldErrors.patientName ? styles.inputError : {}),
-                  }}
-                  autoComplete="off"
-                  onFocus={() => setShowPatientOptions(true)}
-                />
+                <label style={styles.label}>Patient Name <span style={styles.required}>*</span></label>
+                <input type="text" name="patientName" placeholder="Enter patient name" value={formData.patientName} onChange={(event) => handleInputChange('patientName', event.target.value)} onKeyDown={(event) => handleRequiredKeyDown('patientName', event)} onBlur={() => handleFieldBlur('patientName')} required style={{ ...styles.input, ...(fieldErrors.patientName ? styles.inputError : {}) }} autoComplete="off" onFocus={() => setShowPatientOptions(true)} />
 
                 {showPatientOptions && patientOptions.length > 0 && (
                   <div style={styles.patientResults}>
                     {patientOptions.map((patient) => (
-                      <button
-                        key={patient.id}
-                        type="button"
-                        style={styles.patientResultItem}
-                        onClick={() => handleSelectPatient(patient)}
-                      >
-                        <strong style={styles.patientResultName}>
-                          {patient.name}
-                        </strong>
-                        <span style={styles.patientResultContact}>
-                          {patient.contact_number || 'No contact number'}
-                        </span>
-                        <span style={styles.patientResultContact}>
-                          {patient.email || 'No email address'}
-                        </span>
+                      <button key={patient.id} type="button" style={styles.patientResultItem} onClick={() => handleSelectPatient(patient)}>
+                        <strong style={styles.patientResultName}>{patient.name}</strong>
+                        <span style={styles.patientResultContact}>{patient.contact_number || 'No contact number'}</span>
+                        <span style={styles.patientResultContact}>{patient.email || 'No email address'}</span>
                       </button>
                     ))}
                   </div>
                 )}
 
-                {fieldErrors.patientName && (
-                  <p style={styles.fieldError}>{fieldErrors.patientName}</p>
-                )}
-
-                <p style={styles.helperText}>
-                  Recommendations only show patients from your assigned branch.
-                </p>
+                {fieldErrors.patientName && <p style={styles.fieldError}>{fieldErrors.patientName}</p>}
+                <p style={styles.helperText}>Recommendations only show patients from your assigned branch.</p>
               </div>
 
               <div style={styles.field}>
-                <label style={styles.label}>
-                  Contact Number <span style={styles.required}>*</span>
-                </label>
-
+                <label style={styles.label}>Contact Number <span style={styles.required}>*</span></label>
                 <div style={styles.phoneInputContainer}>
-                  <select
-                    value={formData.contactCountry}
-                    onChange={(event) => handleContactCountryChange(event.target.value)}
-                    style={{
-                      ...styles.phoneCountrySelect,
-                      ...(fieldErrors.contactNumber ? styles.inputError : {}),
-                    }}
-                    aria-label="Country code"
-                  >
+                  <select value={formData.contactCountry} onChange={(event) => handleContactCountryChange(event.target.value)} style={{ ...styles.phoneCountrySelect, ...(fieldErrors.contactNumber ? styles.inputError : {}) }} aria-label="Country code">
                     {phoneCountries.map((option) => (
-                      <option key={option.country} value={option.country}>
-                        {option.country} +{option.callingCode}
-                      </option>
+                      <option key={option.country} value={option.country}>{option.country} +{option.callingCode}</option>
                     ))}
                   </select>
-
-                  <input
-                    type="tel"
-                    name="contactNumber"
-                    placeholder="9123456789"
-                    value={formData.contactNumber}
-                    onChange={(event) =>
-                      handleInputChange('contactNumber', event.target.value)
-                    }
-                    onKeyDown={(event) => handleRequiredKeyDown('contactNumber', event)}
-                    onBlur={() => handleFieldBlur('contactNumber')}
-                    required
-                    maxLength={15}
-                    style={{
-                      ...styles.phoneInput,
-                      ...(fieldErrors.contactNumber ? styles.inputError : {}),
-                    }}
-                  />
+                  <input type="tel" name="contactNumber" placeholder="9123456789" value={formData.contactNumber} onChange={(event) => handleInputChange('contactNumber', event.target.value)} onKeyDown={(event) => handleRequiredKeyDown('contactNumber', event)} onBlur={() => handleFieldBlur('contactNumber')} required maxLength={15} style={{ ...styles.phoneInput, ...(fieldErrors.contactNumber ? styles.inputError : {}) }} />
                 </div>
-
-                {fieldErrors.contactNumber && (
-                  <p style={styles.fieldError}>{fieldErrors.contactNumber}</p>
-                )}
+                {fieldErrors.contactNumber && <p style={styles.fieldError}>{fieldErrors.contactNumber}</p>}
               </div>
 
               <div style={styles.field}>
-                <label style={styles.label}>
-                  Email <span style={styles.required}>*</span>
-                </label>
-
-                <input
-                  type="email"
-                  name="email"
-                  placeholder="Enter email address"
-                  value={formData.email}
-                  onChange={(event) =>
-                    handleInputChange('email', event.target.value)
-                  }
-                  onKeyDown={(event) => handleRequiredKeyDown('email', event)}
-                  onBlur={() => handleFieldBlur('email')}
-                  required
-                  style={{
-                    ...styles.input,
-                    ...(fieldErrors.email ? styles.inputError : {}),
-                  }}
-                />
-
-                {fieldErrors.email && (
-                  <p style={styles.fieldError}>{fieldErrors.email}</p>
-                )}
+                <label style={styles.label}>Email <span style={styles.required}>*</span></label>
+                <input type="email" name="email" placeholder="Enter email address" value={formData.email} onChange={(event) => handleInputChange('email', event.target.value)} onKeyDown={(event) => handleRequiredKeyDown('email', event)} onBlur={() => handleFieldBlur('email')} required style={{ ...styles.input, ...(fieldErrors.email ? styles.inputError : {}) }} />
+                {fieldErrors.email && <p style={styles.fieldError}>{fieldErrors.email}</p>}
               </div>
 
               <div style={styles.field}>
-                <label style={styles.label}>
-                  Purpose of Visit <span style={styles.required}>*</span>
-                </label>
-                <select
-                  name="serviceId"
-                  value={formData.serviceId}
-                  onChange={(event) =>
-                    handleInputChange('serviceId', event.target.value)
-                  }
-                  required
-                  style={styles.input}
-                  disabled={metaLoading}
-                >
-                  <option value="" disabled>
-                    Select purpose
-                  </option>
-
+                <label style={styles.label}>Purpose of Visit <span style={styles.required}>*</span></label>
+                <select name="serviceId" value={formData.serviceId} onChange={(event) => handleInputChange('serviceId', event.target.value)} required style={{ ...styles.input, ...(fieldErrors.serviceId ? styles.inputError : {}) }} disabled={metaLoading}>
+                  <option value="" disabled>Select purpose</option>
                   {availableServices.map((service) => (
-                    <option key={service.id} value={service.id}>
-                      {service.name}
-                    </option>
+                    <option key={service.id} value={service.id}>{service.name}</option>
                   ))}
                 </select>
+                {fieldErrors.serviceId && <p style={styles.fieldError}>{fieldErrors.serviceId}</p>}
               </div>
 
               <div style={styles.field}>
-                <label style={styles.label}>
-                  Doctor Name <span style={styles.required}>*</span>
-                </label>
-                <select
-                  name="dentistId"
-                  value={formData.dentistId}
-                  onChange={(event) =>
-                    handleInputChange('dentistId', event.target.value)
-                  }
-                  required
-                  style={styles.input}
-                  disabled={metaLoading}
-                >
-                  <option value="" disabled>
-                    {formData.serviceId && filteredDentists.length === 0
-                      ? 'No doctors available for this service'
-                      : 'Select doctor'}
-                  </option>
-
+                <label style={styles.label}>Doctor Name <span style={styles.required}>*</span></label>
+                <select name="dentistId" value={formData.dentistId} onChange={(event) => handleInputChange('dentistId', event.target.value)} required style={{ ...styles.input, ...(fieldErrors.dentistId ? styles.inputError : {}) }} disabled={metaLoading}>
+                  <option value="" disabled>{formData.serviceId && filteredDentists.length === 0 ? 'No doctors available for this service' : 'Select doctor'}</option>
                   {filteredDentists.map((dentist) => (
-                    <option key={dentist.id} value={dentist.id}>
-                      {dentist.name}
-                    </option>
+                    <option key={dentist.id} value={dentist.id}>{dentist.name}</option>
                   ))}
                 </select>
+                {fieldErrors.dentistId && <p style={styles.fieldError}>{fieldErrors.dentistId}</p>}
               </div>
 
               <div style={styles.field}>
                 <label style={styles.label}>Note</label>
-                <textarea
-                  name="note"
-                  placeholder="Add appointment note (optional)"
-                  value={formData.note}
-                  onChange={(event) =>
-                    handleInputChange('note', event.target.value)
-                  }
-                  style={{ ...styles.input, ...styles.textarea }}
-                />
+                <textarea name="note" placeholder="Add appointment note (optional)" value={formData.note} onChange={(event) => handleInputChange('note', event.target.value)} style={{ ...styles.input, ...styles.textarea }} />
               </div>
             </div>
 
@@ -1057,24 +872,12 @@ export default function RecepAppointmentForm() {
               <div style={styles.calendarContainer}>
                 <div style={styles.calendar}>
                   <div style={styles.controls}>
-                    <button
-                      type="button"
-                      style={styles.calendarNav}
-                      onClick={handlePreviousMonth}
-                    >
+                    <button type="button" style={styles.calendarNav} onClick={handlePreviousMonth}>
                       Prev
                     </button>
 
                     <div style={styles.calendarDropdowns}>
-                      <select
-                        id="recep-appointment-calendar-month"
-                        name="recepAppointmentCalendarMonth"
-                        value={calendarMonth}
-                        onChange={(event) =>
-                          setCalendarMonth(Number(event.target.value))
-                        }
-                        style={styles.calendarSelect}
-                      >
+                      <select id="recep-appointment-calendar-month" name="recepAppointmentCalendarMonth" value={calendarMonth} onChange={(event) => setCalendarMonth(Number(event.target.value))} style={styles.calendarSelect}>
                         {months.map((month, index) => (
                           <option key={month} value={index}>
                             {month}
@@ -1082,15 +885,7 @@ export default function RecepAppointmentForm() {
                         ))}
                       </select>
 
-                      <select
-                        id="recep-appointment-calendar-year"
-                        name="recepAppointmentCalendarYear"
-                        value={calendarYear}
-                        onChange={(event) =>
-                          setCalendarYear(Number(event.target.value))
-                        }
-                        style={styles.calendarSelect}
-                      >
+                      <select id="recep-appointment-calendar-year" name="recepAppointmentCalendarYear" value={calendarYear} onChange={(event) => setCalendarYear(Number(event.target.value))} style={styles.calendarSelect}>
                         {yearOptions.map((year) => (
                           <option key={year} value={year}>
                             {year}
@@ -1099,11 +894,7 @@ export default function RecepAppointmentForm() {
                       </select>
                     </div>
 
-                    <button
-                      type="button"
-                      style={styles.calendarNav}
-                      onClick={handleNextMonth}
-                    >
+                    <button type="button" style={styles.calendarNav} onClick={handleNextMonth}>
                       Next
                     </button>
                   </div>
@@ -1133,18 +924,7 @@ export default function RecepAppointmentForm() {
                               dayItem.dateKey === selectedDate;
 
                             return (
-                              <td
-                                key={`${weekIndex}-${dayIndex}`}
-                                style={{
-                                  ...styles.calendarTd,
-                                  ...(isEmptyCell ? styles.calendarTdEmpty : {}),
-                                  ...(dayItem.disabled && !isEmptyCell
-                                    ? styles.calendarTdDisabled
-                                    : {}),
-                                  ...(isSelected ? styles.calendarTdSelected : {}),
-                                }}
-                                onClick={() => handleSelectDate(dayItem)}
-                              >
+                              <td key={`${weekIndex}-${dayIndex}`} style={{ ...styles.calendarTd, ...(isEmptyCell ? styles.calendarTdEmpty : {}), ...(dayItem.disabled && !isEmptyCell ? styles.calendarTdDisabled : {}), ...(isSelected ? styles.calendarTdSelected : {}) }} onClick={() => handleSelectDate(dayItem)}>
                                 {dayItem.day || ''}
                               </td>
                             );
@@ -1165,10 +945,7 @@ export default function RecepAppointmentForm() {
                   {formData.dentistId && dentistOnLeave && (
                     <p style={styles.slotEmptyText}>
                       This dentist is on approved leave
-                      {dentistLeaveInfo?.date_from && dentistLeaveInfo?.date_to
-                        ? ` (${dentistLeaveInfo.date_from} to ${dentistLeaveInfo.date_to})`
-                        : ''}
-                      . Please choose another date or dentist.
+                      {dentistLeaveInfo?.date_from && dentistLeaveInfo?.date_to ? ` (${dentistLeaveInfo.date_from} to ${dentistLeaveInfo.date_to})` : ''}. Please choose another date or dentist.
                     </p>
                   )}
 
@@ -1198,25 +975,15 @@ export default function RecepAppointmentForm() {
                       {availableSlots.map((slot) => {
                         const isSelected = slot.value === timePickerValue;
                         return (
-                          <button
-                            key={slot.value}
-                            type="button"
-                            disabled={!slot.available}
-                            style={{
-                              ...styles.slotChip,
-                              ...(!slot.available ? styles.slotChipBlocked : {}),
-                              ...(isSelected && slot.available
-                                ? styles.slotChipSelected
-                                : {}),
-                            }}
-                            onClick={() => slot.available && handleSelectSlot(slot)}
-                          >
+                          <button key={slot.value} type="button" disabled={!slot.available} style={{ ...styles.slotChip, ...(!slot.available ? styles.slotChipBlocked : {}), ...(isSelected && slot.available ? styles.slotChipSelected : {}) }} onClick={() => slot.available && handleSelectSlot(slot)}>
                             {slot.label}
                           </button>
                         );
                       })}
                     </div>
                   )}
+
+                  {fieldErrors.appointmentTime && <p style={styles.fieldError}>{fieldErrors.appointmentTime}</p>}
 
                   <div style={styles.infoRows}>
                     <div style={styles.infoRow}>
@@ -1255,14 +1022,7 @@ export default function RecepAppointmentForm() {
               Clear
             </button>
 
-            <button
-              type="submit"
-              style={{
-                ...styles.submitBtn,
-                ...(submitting ? styles.buttonDisabled : {}),
-              }}
-              disabled={submitting}
-            >
+            <button type="submit" style={{ ...styles.submitBtn, ...(submitting ? styles.buttonDisabled : {}) }} disabled={submitting}>
               {submitting ? 'Submitting...' : 'Submit Appointment'}
             </button>
           </div>
@@ -1277,26 +1037,16 @@ export default function RecepAppointmentForm() {
             </div>
 
             <h2 style={styles.modalTitle}>Clear Appointment Form</h2>
-            <p style={styles.modalText}>
-              Review the current details. Are you sure you want to clear this form? These details will not be saved.
-            </p>
+            <p style={styles.modalText}>Review the current details. Are you sure you want to clear this form? These details will not be saved.</p>
 
             <AppointmentSummaryRows rows={appointmentSummaryRows} styles={styles} />
 
             <div style={styles.modalActions}>
-              <button
-                type="button"
-                style={styles.confirmNo}
-                onClick={closeClearConfirmModal}
-              >
+              <button type="button" style={styles.confirmNo} onClick={closeClearConfirmModal}>
                 No
               </button>
 
-              <button
-                type="button"
-                style={styles.confirmYes}
-                onClick={confirmClearForm}
-              >
+              <button type="button" style={styles.confirmYes} onClick={confirmClearForm}>
                 Yes, Clear
               </button>
             </div>
@@ -1323,24 +1073,11 @@ export default function RecepAppointmentForm() {
             )}
 
             <div style={styles.modalActions}>
-              <button
-                type="button"
-                style={styles.confirmNo}
-                disabled={submitting}
-                onClick={closeSubmitConfirmModal}
-              >
+              <button type="button" style={styles.confirmNo} disabled={submitting} onClick={closeSubmitConfirmModal}>
                 Cancel
               </button>
 
-              <button
-                type="button"
-                style={{
-                  ...styles.confirmSubmit,
-                  ...(submitting ? styles.buttonDisabled : {}),
-                }}
-                disabled={submitting}
-                onClick={handleConfirmSubmitAppointment}
-              >
+              <button type="button" style={{ ...styles.confirmSubmit, ...(submitting ? styles.buttonDisabled : {}) }} disabled={submitting} onClick={handleConfirmSubmitAppointment}>
                 {submitting ? 'Creating...' : 'Create'}
               </button>
             </div>
@@ -1361,19 +1098,11 @@ export default function RecepAppointmentForm() {
             </p>
 
             <div style={styles.backModalActions}>
-              <button
-                type="button"
-                style={{ ...styles.backModalButton, ...styles.backCancelBtn }}
-                onClick={closeConfirmModal}
-              >
+              <button type="button" style={{ ...styles.backModalButton, ...styles.backCancelBtn }} onClick={closeConfirmModal}>
                 No
               </button>
 
-              <button
-                type="button"
-                style={{ ...styles.backModalButton, ...styles.backConfirmBtn }}
-                onClick={handleBackConfirm}
-              >
+              <button type="button" style={{ ...styles.backModalButton, ...styles.backConfirmBtn }} onClick={handleBackConfirm}>
                 Yes
               </button>
             </div>
@@ -1402,9 +1131,7 @@ function buildCalendarDays(year, month, today, scheduleEntries = null) {
   const lastDay = new Date(year, month + 1, 0);
   const startDay = firstDay.getDay();
   const totalDays = lastDay.getDate();
-  const scheduledWeekdays = Array.isArray(scheduleEntries)
-    ? new Set(scheduleEntries.map((entry) => Number(entry.weekday)))
-    : null;
+  const scheduledWeekdays = Array.isArray(scheduleEntries) ? new Set(scheduleEntries.map((entry) => Number(entry.weekday))) : null;
 
   const days = [];
   let currentWeek = [];
