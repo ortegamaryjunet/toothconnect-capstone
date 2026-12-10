@@ -472,16 +472,17 @@
 
     accountTable: {
       width: '100%',
-      minWidth: isVerySmall ? 860 : 950,
+      minWidth: isVerySmall ? 900 : 1000,
       borderCollapse: 'collapse',
+      tableLayout: 'auto',
     },
 
     th: {
-      padding: isVerySmall ? '12px 10px' : '14px 12px',
+      padding: '14px 16px',
       textAlign: 'left',
       borderBottom: '1px solid #edf0f5',
       fontFamily: 'Arial, sans-serif',
-      fontSize: isVerySmall ? 13 : 14,
+      fontSize: 13,
       whiteSpace: 'nowrap',
       color: '#64748b',
       fontWeight: 700,
@@ -489,13 +490,25 @@
     },
 
     td: {
-      padding: isVerySmall ? '12px 10px' : '14px 12px',
+      padding: '14px 16px',
       textAlign: 'left',
       borderBottom: '1px solid #edf0f5',
       fontFamily: 'Arial, sans-serif',
-      fontSize: isVerySmall ? 13 : 14,
+      fontSize: 13,
       whiteSpace: 'nowrap',
       color: '#172033',
+    },
+
+    tr: {
+      background: '#ffffff',
+    },
+
+    emptyCell: {
+      textAlign: 'center',
+      padding: '30px',
+      color: '#64748b',
+      fontFamily: 'Arial, sans-serif',
+      fontSize: 14,
     },
 
     actionTh: {

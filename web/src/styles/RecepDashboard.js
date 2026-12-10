@@ -224,11 +224,7 @@
     },
 
     mainContent: {
-      padding: isVerySmall
-        ? '88px 12px 18px'
-        : isMobile
-          ? '100px 18px 24px'
-          : '104px 28px 28px',
+      padding: isVerySmall ? '88px 12px 18px' : isMobile ? '100px 18px 24px' : '104px 28px 28px',
       boxSizing: 'border-box',
       width: '100%',
       maxWidth: '100%',
@@ -299,11 +295,7 @@
 
     summaryGrid: {
       display: 'grid',
-      gridTemplateColumns: isVerySmall
-        ? '1fr'
-        : isSmallScreen
-          ? 'repeat(2, minmax(0, 1fr))'
-          : 'repeat(3, minmax(0, 1fr))',
+      gridTemplateColumns: isVerySmall ? '1fr' : isSmallScreen ? 'repeat(2, minmax(0, 1fr))' : 'repeat(6, minmax(0, 1fr))',
       gap: 18,
       marginBottom: 22,
       width: '100%',
@@ -361,23 +353,22 @@
 
     summaryLabel: {
       fontSize: 13,
+      fontWeight: 600,
       color: '#64748b',
       marginBottom: 5,
       marginTop: 0,
     },
 
     summaryValue: {
-      fontFamily: '"Inter Bold", Arial, sans-serif',
-      fontSize: isVerySmall ? 24 : 27,
+      fontWeight: 600,
+      fontSize: 27,
       color: '#0f172a',
       margin: 0,
     },
 
     dashboardGrid: {
       display: 'grid',
-      gridTemplateColumns: isSmallScreen
-        ? '1fr'
-        : '1.35fr minmax(300px, 0.9fr)',
+      gridTemplateColumns: isSmallScreen ? '1fr' : '1.35fr minmax(300px, 0.9fr)',
       gap: 22,
       width: '100%',
       boxSizing: 'border-box',
@@ -468,16 +459,19 @@
 
     stockNumbers: {
       display: 'grid',
-      gridTemplateColumns: '1fr',
-      gap: 12,
-      marginBottom: 18,
+      gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+      gap: 10,
+      width: '100%',
+      marginTop: 16,
     },
 
     stockNumberBox: {
-      background: '#f8fafc',
-      borderRadius: 16,
-      padding: 15,
       minWidth: 0,
+      padding: '12px 10px',
+      background: '#f8fafc',
+      borderRadius: 12,
+      boxSizing: 'border-box',
+      marginBottom: 16,
     },
 
     stockNumberLabel: {

@@ -1411,6 +1411,47 @@
       boxSizing: 'border-box',
       boxShadow: '0 10px 22px rgba(139, 101, 8, 0.18)',
     },
+
+    patientTable: {
+      width: '100%',
+      minWidth: isVerySmall ? 900 : 1000,
+      borderCollapse: 'collapse',
+      tableLayout: 'auto',
+    },
+
+    th: {
+      padding: '14px 16px',
+      textAlign: 'left',
+      borderBottom: '1px solid #edf0f5',
+      fontFamily: 'Arial, sans-serif',
+      fontSize: 13,
+      whiteSpace: 'nowrap',
+      color: '#64748b',
+      fontWeight: 700,
+      background: '#f8fafc',
+    },
+
+    td: {
+      padding: '14px 16px',
+      textAlign: 'left',
+      borderBottom: '1px solid #edf0f5',
+      fontFamily: 'Arial, sans-serif',
+      fontSize: 13,
+      whiteSpace: 'nowrap',
+      color: '#172033',
+    },
+
+    tr: {
+      background: '#ffffff',
+    },
+
+    emptyCell: {
+      textAlign: 'center',
+      padding: '30px',
+      color: '#64748b',
+      fontFamily: 'Arial, sans-serif',
+      fontSize: 14,
+    },
   };
 };
 

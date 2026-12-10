@@ -6,64 +6,55 @@ const createRecepAppointmentFormStyles = ({
     pageWrapper: {
       width: '100%',
       minHeight: '100vh',
-      padding: isVerySmall ? '24px 12px' : '28px 18px',
+      padding: isVerySmall ? '22px 12px' : '34px 24px',
       display: 'flex',
       justifyContent: 'center',
       alignItems: 'flex-start',
-      background:
-        'radial-gradient(circle at 8% 8%, rgba(212, 175, 55, 0.10), transparent 30%),' +
-        'radial-gradient(circle at 92% 15%, rgba(212, 175, 55, 0.08), transparent 28%),' +
-        'linear-gradient(135deg, #fffdf5, #fff8e1)',
+      background: 'linear-gradient(135deg, #fffdf7 0%, #fff8e8 48%, #fffdf8 100%)',
       fontFamily: 'Arial, sans-serif',
       boxSizing: 'border-box',
     },
-
     container: {
       width: '100%',
-      maxWidth: 1180,
-      background: 'rgba(255, 255, 255, 0.96)',
-      border: '1px solid #e2e8f0',
-      borderRadius: isVerySmall ? 18 : 24,
-      padding: isMobile ? 18 : 28,
-      boxShadow: '0 20px 55px rgba(15, 23, 42, 0.08)',
-      backdropFilter: 'blur(10px)',
+      maxWidth: 1240,
+      background: '#ffffff',
+      border: '1px solid #f0e4c4',
+      borderRadius: isVerySmall ? 18 : 26,
+      padding: isMobile ? 16 : 30,
+      boxShadow: '0 24px 70px rgba(91, 68, 16, 0.09)',
       boxSizing: 'border-box',
     },
-
     header: {
       position: 'relative',
       textAlign: 'center',
-      padding: isVerySmall ? '4px 82px 20px' : '0 86px 24px',
-      borderBottom: '1px solid #e2e8f0',
-      marginBottom: 28,
+      padding: isVerySmall ? '8px 76px 22px' : '4px 90px 26px',
+      borderBottom: '1px solid #f1e7d0',
+      marginBottom: 26,
     },
-
     headerTitle: {
       margin: 0,
       fontFamily: '"Inter Bold", Arial, sans-serif',
-      fontSize: isVerySmall ? 22 : 28,
-      color: '#0f172a',
+      fontSize: isVerySmall ? 22 : 30,
+      color: '#33270b',
       fontWeight: 800,
-      letterSpacing: '-0.02em',
+      letterSpacing: '-0.035em',
     },
-
     headerText: {
-      margin: '8px 0 0',
+      margin: '9px 0 0',
       fontFamily: 'Arial, sans-serif',
-      color: '#64748b',
-      fontSize: 15,
-      lineHeight: 1.5,
+      color: '#85754d',
+      fontSize: 14,
+      lineHeight: 1.6,
     },
-
     backBtn: {
       position: 'absolute',
       left: 0,
       top: 0,
-      minWidth: 72,
+      minWidth: 82,
       height: 42,
       padding: '0 16px',
-      border: '1px solid #d4af37',
-      background: '#fffdf5',
+      border: '1px solid #e8d49a',
+      background: '#fffaf0',
       borderRadius: 12,
       cursor: 'pointer',
       display: 'flex',
@@ -74,79 +65,70 @@ const createRecepAppointmentFormStyles = ({
       fontFamily: '"Inter Bold", Arial, sans-serif',
       fontSize: 14,
       fontWeight: 700,
-      boxShadow: 'none',
     },
-
     backIcon: {
       fontSize: 23,
     },
-
     formSection: {
       display: 'grid',
-      gridTemplateColumns: isMobile ? '1fr' : 'minmax(0, 0.92fr) minmax(0, 1.08fr)',
-      gap: isMobile ? 18 : 24,
+      gridTemplateColumns: isMobile ? '1fr' : 'minmax(0, 0.95fr) minmax(0, 1.05fr)',
+      gap: isMobile ? 16 : 22,
       alignItems: 'start',
     },
-
     alertBox: {
       display: 'flex',
       alignItems: 'center',
       gap: 10,
       marginBottom: 18,
-      padding: '13px 14px',
-      border: '1px solid #fca5a5',
-      borderRadius: 10,
-      background: '#fff7ed',
-      color: '#b91c1c',
+      padding: '14px 16px',
+      border: '1px solid #f2b7a9',
+      borderRadius: 12,
+      background: '#fff5f1',
+      color: '#b42318',
       fontFamily: '"Inter Bold", Arial, sans-serif',
       fontSize: 14,
       boxSizing: 'border-box',
     },
-
     formPanel: {
       background: '#ffffff',
-      border: '1px solid #e2e8f0',
-      borderRadius: 18,
-      boxShadow: '0 8px 24px rgba(15, 23, 42, 0.04)',
-      padding: isVerySmall ? 18 : 24,
+      border: '1px solid #eee3c9',
+      borderRadius: 20,
+      boxShadow: '0 10px 30px rgba(91, 68, 16, 0.055)',
+      padding: isVerySmall ? 16 : 25,
       boxSizing: 'border-box',
     },
-
     panelTitle: {
-      margin: '0 0 18px',
+      margin: '0 0 22px',
+      paddingBottom: 14,
+      borderBottom: '1px solid #f3ead6',
       fontFamily: '"Inter Bold", Arial, sans-serif',
       fontSize: 19,
-      color: '#0f172a',
+      color: '#3d2e0c',
       fontWeight: 800,
       letterSpacing: '-0.02em',
     },
-
     field: {
       position: 'relative',
       marginBottom: 18,
     },
-
     label: {
       display: 'block',
       marginBottom: 8,
       fontFamily: 'Arial, sans-serif',
-      color: '#0f172a',
-      fontSize: 14,
+      color: '#493a19',
+      fontSize: 13,
       fontWeight: 700,
     },
-
     required: {
       color: '#ef4444',
       fontWeight: 700,
     },
-
     helperText: {
       margin: '8px 0 0',
       color: '#64748b',
       fontSize: 13,
       fontFamily: 'Arial, sans-serif',
     },
-
     patientResults: {
       position: 'absolute',
       left: 0,
@@ -163,7 +145,6 @@ const createRecepAppointmentFormStyles = ({
       boxShadow: '0 16px 36px rgba(15, 23, 42, 0.14)',
       boxSizing: 'border-box',
     },
-
     patientResultItem: {
       display: 'flex',
       flexDirection: 'column',
@@ -179,37 +160,33 @@ const createRecepAppointmentFormStyles = ({
       textAlign: 'left',
       boxSizing: 'border-box',
     },
-
     patientResultName: {
       fontFamily: '"Inter Bold", Arial, sans-serif',
       fontSize: 13,
     },
-
     patientResultContact: {
       color: '#64748b',
       fontSize: 12,
       fontFamily: 'Arial, sans-serif',
     },
-
     input: {
       width: '100%',
-      border: '1px solid #d7dee8',
-      borderRadius: 12,
+      minHeight: 46,
+      border: '1px solid #e5dcc7',
+      borderRadius: 11,
       padding: '12px 14px',
       fontSize: 14,
       fontFamily: 'Arial, sans-serif',
-      color: '#0f172a',
-      background: '#ffffff',
+      color: '#33270b',
+      background: '#fffefa',
       outline: 'none',
       transition: 'border-color 0.2s ease, box-shadow 0.2s ease',
       boxSizing: 'border-box',
     },
-
     inputError: {
       borderColor: '#dc2626',
       background: '#fff7f7',
     },
-
     phoneInputContainer: {
       width: '100%',
       display: 'grid',
@@ -217,44 +194,41 @@ const createRecepAppointmentFormStyles = ({
       gap: 10,
       boxSizing: 'border-box',
     },
-
     phoneCountrySelect: {
       width: '100%',
       minWidth: 0,
-      border: '1px solid #cbd5e1',
-      borderRadius: 10,
+      minHeight: 46,
+      border: '1px solid #e5dcc7',
+      borderRadius: 11,
       padding: '12px 10px',
-      fontSize: 14,
+      fontSize: 13,
       fontFamily: 'Arial, sans-serif',
-      color: '#0f172a',
-      background: '#f8fafc',
+      color: '#493a19',
+      background: '#fffaf0',
       outline: 'none',
-      transition: '0.2s ease',
       boxSizing: 'border-box',
     },
-
     phoneInput: {
       width: '100%',
       minWidth: 0,
-      border: '1px solid #cbd5e1',
-      borderRadius: 10,
+      minHeight: 46,
+      border: '1px solid #e5dcc7',
+      borderRadius: 11,
       padding: '12px 14px',
       fontSize: 14,
       fontFamily: 'Arial, sans-serif',
-      color: '#0f172a',
-      background: '#ffffff',
+      color: '#33270b',
+      background: '#fffefa',
       outline: 'none',
-      transition: '0.2s ease',
       boxSizing: 'border-box',
     },
-
     fieldError: {
       margin: '7px 0 0',
-      color: '#dc2626',
+      color: '#c62828',
       fontSize: 12,
+      fontWeight: 600,
       fontFamily: 'Arial, sans-serif',
     },
-
     inputWithIcon: {
       width: '100%',
       minHeight: 44,
@@ -266,7 +240,6 @@ const createRecepAppointmentFormStyles = ({
       boxSizing: 'border-box',
       overflow: 'hidden',
     },
-
     inputInsideIcon: {
       flex: 1,
       border: 'none',
@@ -278,15 +251,12 @@ const createRecepAppointmentFormStyles = ({
       background: 'transparent',
       boxSizing: 'border-box',
     },
-
     inputIcon: {
       display: 'none',
     },
-
     leftInputIcon: {
       display: 'none',
     },
-
     inputInsideLeftIcon: {
       flex: 1,
       border: 'none',
@@ -298,25 +268,21 @@ const createRecepAppointmentFormStyles = ({
       background: 'transparent',
       boxSizing: 'border-box',
     },
-
     textarea: {
       height: 145,
       resize: 'vertical',
     },
-
     calendarContainer: {
-      background: 'transparent',
-      borderRadius: 18,
-      border: '1px solid #ead8a7',
-      padding: isVerySmall ? 12 : 16,
+      background: '#fffdf8',
+      borderRadius: 16,
+      border: '1px solid #eee1bf',
+      padding: isVerySmall ? 11 : 17,
       boxSizing: 'border-box',
     },
-
     calendar: {
       display: 'flex',
       flexDirection: 'column',
     },
-
     controls: {
       display: 'flex',
       justifyContent: 'space-between',
@@ -324,90 +290,81 @@ const createRecepAppointmentFormStyles = ({
       marginBottom: 14,
       gap: 10,
     },
-
     calendarNav: {
       minWidth: isMobile ? 56 : 68,
       height: isMobile ? 38 : 40,
       padding: '0 12px',
-      border: '1px solid #e5c978',
-      borderRadius: 12,
-      background: '#fffdf5',
-      color: '#b8860b',
+      border: '1px solid #e6d39b',
+      borderRadius: 10,
+      background: '#fff8e6',
+      color: '#8b6508',
       cursor: 'pointer',
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'center',
       fontFamily: 'Arial, sans-serif',
-      fontWeight: 600,
+      fontWeight: 700,
       fontSize: isMobile ? 11 : 13,
       transition: 'all 0.2s ease',
       flexShrink: 0,
       boxSizing: 'border-box',
     },
-
     calendarDropdowns: {
       display: 'flex',
       gap: 12,
       flex: 1,
       justifyContent: 'center',
     },
-
     calendarSelect: {
       minWidth: isVerySmall ? 100 : 130,
-      padding: '9px 12px',
+      padding: '10px 12px',
       borderRadius: 10,
-      border: '1px solid #cbd5e1',
+      border: '1px solid #e5dcc7',
       background: '#ffffff',
-      color: '#0f172a',
+      color: '#493a19',
       outline: 'none',
       fontFamily: 'Arial, sans-serif',
-      fontSize: 14,
+      fontSize: 13,
       boxSizing: 'border-box',
     },
-
     currentMonthLabel: {
       textAlign: 'center',
       fontFamily: '"Inter Bold", Arial, sans-serif',
-      fontSize: 18,
-      color: '#b8860b',
-      marginBottom: 14,
+      fontSize: 17,
+      color: '#9a720c',
+      marginBottom: 12,
       fontWeight: 800,
     },
-
     calendarTable: {
       width: '100%',
       borderCollapse: 'separate',
       borderSpacing: '0 7px',
       tableLayout: 'fixed',
     },
-
     calendarTh: {
       fontFamily: 'Arial, sans-serif',
-      color: '#334155',
-      fontSize: 13,
-      paddingBottom: 6,
+      color: '#8a7a55',
+      fontSize: 12,
+      paddingBottom: 7,
       textAlign: 'center',
       fontWeight: 700,
     },
-
     calendarTd: {
       fontFamily: 'Arial, sans-serif',
       textAlign: 'center',
       width: 38,
       height: 38,
       padding: 0,
-      borderRadius: 8,
+      borderRadius: 10,
       cursor: 'pointer',
-      color: '#0f172a',
+      color: '#493a19',
       transition: 'background 0.2s ease, color 0.2s ease',
       fontSize: isVerySmall ? 13 : 14,
-      background: 'transparent',
-      boxShadow: 'none',
+      background: '#ffffff',
       boxSizing: 'border-box',
       lineHeight: '38px',
       verticalAlign: 'middle',
     },
-
     calendarTdEmpty: {
       cursor: 'default',
       color: 'transparent',
@@ -415,45 +372,36 @@ const createRecepAppointmentFormStyles = ({
       boxShadow: 'none',
       pointerEvents: 'none',
     },
-
     calendarTdDisabled: {
-      color: '#94a3b8',
       cursor: 'not-allowed',
-      background: 'transparent',
+      background: '#faf8f2',
       boxShadow: 'none',
     },
-
     calendarTdToday: {
-      background: '#ead8a7',
       color: '#8b6508',
       fontWeight: 800,
       boxShadow: 'none',
     },
-
     calendarTdSelected: {
-      background: 'linear-gradient(135deg, #d4af37, #b8860b)',
+      background: 'linear-gradient(135deg, #d4af37)',
       color: '#ffffff',
       fontWeight: 800,
-      boxShadow: 'none',
+      boxShadow: '0 4px 10px rgba(168, 121, 8, 0.22)',
     },
-
     calendarDivider: {
       height: 1,
       background: '#e5e7eb',
       margin: '12px 0 16px',
     },
-
     timeSection: {
       marginTop: 0,
     },
-
     timePickerRow: {
       display: 'flex',
       alignItems: 'flex-end',
       gap: 10,
       flexWrap: 'wrap',
     },
-
     timeInput: {
       width: isVerySmall ? '100%' : 220,
       border: '1px solid #cbd5e1',
@@ -466,19 +414,16 @@ const createRecepAppointmentFormStyles = ({
       outline: 'none',
       boxSizing: 'border-box',
     },
-
     timeFieldGroup: {
       display: 'flex',
       flexDirection: 'column',
       gap: 6,
     },
-
     timeLabel: {
       color: '#64748b',
       fontSize: 13,
       fontFamily: 'Arial, sans-serif',
     },
-
     timeSelect: {
       width: isVerySmall ? 100 : 120,
       border: '1px solid #cbd5e1',
@@ -491,14 +436,12 @@ const createRecepAppointmentFormStyles = ({
       outline: 'none',
       boxSizing: 'border-box',
     },
-
     timeColon: {
       paddingBottom: 12,
       color: '#0f172a',
       fontSize: 18,
       fontWeight: 700,
     },
-
     periodBox: {
       minWidth: 64,
       height: 42,
@@ -515,7 +458,6 @@ const createRecepAppointmentFormStyles = ({
       boxSizing: 'border-box',
       marginTop: 19,
     },
-
     warningBox: {
       display: 'flex',
       alignItems: 'center',
@@ -528,13 +470,11 @@ const createRecepAppointmentFormStyles = ({
       background: '#fff7ed',
       boxSizing: 'border-box',
     },
-
     warningIcon: {
       color: '#ef4444',
       fontSize: 22,
       flexShrink: 0,
     },
-
     warningTitle: {
       display: 'block',
       color: '#dc2626',
@@ -542,21 +482,18 @@ const createRecepAppointmentFormStyles = ({
       fontFamily: '"Inter Bold", Arial, sans-serif',
       marginBottom: 3,
     },
-
     warningText: {
       margin: 0,
       color: '#475569',
       fontSize: 13,
       fontFamily: 'Arial, sans-serif',
     },
-
     slotActionRow: {
       display: 'flex',
       gap: 8,
       marginTop: 6,
       flexWrap: 'wrap',
     },
-
     slotSuggestionBtn: {
       padding: '5px 14px',
       background: 'linear-gradient(135deg, #d4af37, #b8860b)',
@@ -568,7 +505,6 @@ const createRecepAppointmentFormStyles = ({
       cursor: 'pointer',
       fontWeight: 600,
     },
-
     slotNextBtn: {
       padding: '5px 14px',
       background: '#475569',
@@ -580,11 +516,9 @@ const createRecepAppointmentFormStyles = ({
       cursor: 'pointer',
       fontWeight: 600,
     },
-
     suggestedWrapper: {
       marginTop: 14,
     },
-
     suggestedTitle: {
       margin: '0 0 10px',
       color: '#0f172a',
@@ -592,13 +526,11 @@ const createRecepAppointmentFormStyles = ({
       fontSize: 14,
       fontWeight: 800,
     },
-
     suggestedSlots: {
       display: 'flex',
       gap: 10,
       flexWrap: 'wrap',
     },
-
     suggestedSlotBtn: {
       minWidth: 92,
       padding: '9px 14px',
@@ -611,47 +543,45 @@ const createRecepAppointmentFormStyles = ({
       cursor: 'pointer',
       transition: '0.2s ease',
     },
-
     slotGrid: {
-      display: 'flex',
-      flexWrap: 'wrap',
-      gap: 8,
-      marginTop: 10,
-      marginBottom: 4,
+      display: 'grid',
+      gridTemplateColumns: isVerySmall ? 'repeat(2, minmax(0, 1fr))' : 'repeat(3, minmax(0, 1fr))',
+      gap: 9,
+      marginTop: 12,
+      marginBottom: 5,
     },
-
     slotChip: {
-      padding: '8px 14px',
-      border: 'none',
-      borderRadius: 8,
-      background: '#fff8e1',
-      color: '#b8860b',
+      minHeight: 40,
+      padding: '9px 10px',
+      border: '1px solid #ead9a9',
+      borderRadius: 10,
+      background: '#fffaf0',
+      color: '#8b6508',
       fontFamily: 'Arial, sans-serif',
       fontSize: 13,
-      fontWeight: 600,
+      fontWeight: 700,
       cursor: 'pointer',
-      transition: 'background 0.15s ease, border-color 0.15s ease',
+      transition: 'all 0.15s ease',
     },
-
     slotChipSelected: {
-      background: 'linear-gradient(135deg, #d4af37, #b8860b)',
+      background: 'linear-gradient(135deg, #d4af37, #a87908)',
+      border: '1px solid #a87908',
       color: '#ffffff',
+      boxShadow: '0 4px 10px rgba(168, 121, 8, 0.2)',
     },
-
     slotChipBlocked: {
-      background: '#f1f5f9',
-      color: '#94a3b8',
+      background: '#f5f3ed',
+      border: '1px solid #ece8dd',
+      color: '#b8b2a3',
       cursor: 'not-allowed',
       textDecoration: 'line-through',
     },
-
     slotLoadingText: {
       margin: '10px 0 4px',
       color: '#64748b',
       fontSize: 13,
       fontFamily: 'Arial, sans-serif',
     },
-
     slotEmptyText: {
       margin: '10px 0 4px',
       color: '#94a3b8',
@@ -659,113 +589,102 @@ const createRecepAppointmentFormStyles = ({
       fontFamily: 'Arial, sans-serif',
       fontStyle: 'italic',
     },
-
     infoRows: {
       marginTop: 16,
       display: 'flex',
       flexDirection: 'column',
       gap: 14,
     },
-
     infoRow: {
       display: 'flex',
       alignItems: 'flex-start',
       gap: 10,
     },
-
     infoIconBlue: {
       color: '#b8860b',
       fontSize: 17,
       marginTop: 2,
     },
-
     infoIconGray: {
       color: '#64748b',
       fontSize: 17,
       marginTop: 2,
     },
-
     infoText: {
       margin: 0,
       color: '#475569',
       fontFamily: 'Arial, sans-serif',
       fontSize: 14,
     },
-
     infoSubText: {
       margin: '4px 0 0',
       color: '#64748b',
       fontFamily: 'Arial, sans-serif',
       fontSize: 12,
     },
-
     buttonRow: {
       display: 'flex',
-      justifyContent: 'center',
+      justifyContent: 'flex-end',
       alignItems: 'center',
-      gap: 14,
-      marginTop: 28,
-      flexDirection: isVerySmall ? 'column' : 'row',
+      gap: 12,
+      marginTop: 26,
+      flexDirection: isVerySmall ? 'column-reverse' : 'row',
     },
-
     clearBtn: {
-      width: isVerySmall ? '100%' : 190,
+      width: isVerySmall ? '100%' : 150,
       padding: 13,
-      border: '1px solid #ead8a7',
-      borderRadius: 10,
+      border: '1px solid #e5d8b7',
+      borderRadius: 11,
       background: '#ffffff',
-      color: '#b8860b',
+      color: '#80651c',
       fontFamily: '"Inter Bold", Arial, sans-serif',
-      fontSize: 15,
+      fontSize: 14,
       fontWeight: 700,
       cursor: 'pointer',
       transition: '0.2s ease',
     },
-
     submitBtn: {
-      width: isVerySmall ? '100%' : 240,
+      width: isVerySmall ? '100%' : 220,
       padding: 13,
       border: 'none',
-      borderRadius: 10,
-      background: 'linear-gradient(135deg, #d4af37, #b8860b)',
+      borderRadius: 11,
+      background: 'linear-gradient(135deg, #d4af37, #a87908)',
       color: '#ffffff',
       fontFamily: '"Inter Bold", Arial, sans-serif',
-      fontSize: 15,
+      fontSize: 14,
       fontWeight: 700,
       cursor: 'pointer',
       transition: '0.2s ease',
-      boxShadow: '0 8px 20px rgba(139, 101, 8, 0.18)',
+      boxShadow: '0 7px 18px rgba(139, 101, 8, 0.2)',
     },
-
     buttonDisabled: {
       opacity: 0.55,
       cursor: 'not-allowed',
       boxShadow: 'none',
     },
-
     modal: {
       display: 'flex',
       position: 'fixed',
       zIndex: 9999,
       inset: 0,
-      backgroundColor: 'rgba(15, 23, 42, 0.45)',
+      backgroundColor: 'rgba(43, 34, 12, 0.48)',
       justifyContent: 'center',
       alignItems: 'center',
       padding: 18,
       boxSizing: 'border-box',
+      backdropFilter: 'blur(3px)',
     },
-
     modalContent: {
       width: '100%',
-      maxWidth: 400,
+      maxWidth: 430,
       backgroundColor: '#ffffff',
-      padding: isVerySmall ? '26px 20px' : '30px 25px',
-      borderRadius: 22,
+      padding: isVerySmall ? '24px 18px' : '30px 26px',
+      border: '1px solid #f0e4c4',
+      borderRadius: 20,
       textAlign: 'center',
-      boxShadow: '0 20px 50px rgba(15, 23, 42, 0.2)',
+      boxShadow: '0 24px 60px rgba(43, 34, 12, 0.22)',
       boxSizing: 'border-box',
     },
-
     backModalContent: {
       width: '100%',
       maxWidth: 410,
@@ -776,7 +695,6 @@ const createRecepAppointmentFormStyles = ({
       boxShadow: '0 20px 50px rgba(15, 23, 42, 0.2)',
       boxSizing: 'border-box',
     },
-
     modalIcon: {
       width: 82,
       height: 82,
@@ -788,7 +706,6 @@ const createRecepAppointmentFormStyles = ({
       alignItems: 'center',
       color: '#ef4444',
     },
-
     backModalIcon: {
       width: 82,
       height: 82,
@@ -800,18 +717,15 @@ const createRecepAppointmentFormStyles = ({
       justifyContent: 'center',
       color: '#dc2626',
     },
-
     modalIconText: {
       fontSize: 34,
     },
-
     modalTitle: {
       fontFamily: '"Inter Bold", Arial, sans-serif',
       fontSize: 21,
       color: '#0f172a',
       margin: '0 0 10px',
     },
-
     backModalTitle: {
       margin: '0 0 10px',
       fontFamily: 'Arial, sans-serif',
@@ -819,7 +733,6 @@ const createRecepAppointmentFormStyles = ({
       color: '#0f172a',
       fontWeight: 600,
     },
-
     modalText: {
       fontFamily: 'Arial, sans-serif',
       fontSize: 15,
@@ -827,7 +740,6 @@ const createRecepAppointmentFormStyles = ({
       margin: '0 0 24px',
       lineHeight: 1.5,
     },
-
     backModalText: {
       margin: '0 0 24px',
       fontFamily: 'Arial, sans-serif',
@@ -835,7 +747,6 @@ const createRecepAppointmentFormStyles = ({
       color: '#64748b',
       lineHeight: 1.5,
     },
-
     modalDetailList: {
       width: '100%',
       display: 'flex',
@@ -843,7 +754,6 @@ const createRecepAppointmentFormStyles = ({
       fontFamily: 'Arial, sans-serif',
       marginBottom: 18,
     },
-
     modalDetailRow: {
       display: 'flex',
       justifyContent: 'space-between',
@@ -853,31 +763,26 @@ const createRecepAppointmentFormStyles = ({
       fontSize: 13,
       textAlign: 'left',
     },
-
     modalDetailLabel: {
       color: '#64748b',
       flexShrink: 0,
     },
-
     modalDetailValue: {
       color: '#0f172a',
       textAlign: 'right',
       wordBreak: 'break-word',
     },
-
     modalActions: {
       display: 'flex',
       gap: 14,
       flexDirection: isVerySmall ? 'column' : 'row',
     },
-
     backModalActions: {
       display: 'flex',
       justifyContent: 'center',
       gap: 12,
       flexDirection: isVerySmall ? 'column' : 'row',
     },
-
     backModalButton: {
       minWidth: isVerySmall ? '100%' : 100,
       border: 'none',
@@ -888,17 +793,14 @@ const createRecepAppointmentFormStyles = ({
       fontWeight: 800,
       fontSize: 14,
     },
-
     backCancelBtn: {
       background: '#e5e7eb',
       color: '#0f172a',
     },
-
     backConfirmBtn: {
       background: '#dc2626',
       color: '#ffffff',
     },
-
     confirmNo: {
       flex: 1,
       padding: 12,
@@ -911,7 +813,6 @@ const createRecepAppointmentFormStyles = ({
       backgroundColor: '#f1f5f9',
       color: '#334155',
     },
-
     confirmYes: {
       flex: 1,
       padding: 12,
@@ -924,19 +825,18 @@ const createRecepAppointmentFormStyles = ({
       backgroundColor: '#dc2626',
       color: '#ffffff',
     },
-
     confirmSubmit: {
       flex: 1,
       padding: 12,
-      borderRadius: 12,
+      borderRadius: 11,
       border: 'none',
       fontFamily: '"Inter Bold", Arial, sans-serif',
       fontSize: 14,
       fontWeight: 700,
       cursor: 'pointer',
-      background: 'linear-gradient(135deg, #d4af37, #b8860b)',
+      background: 'linear-gradient(135deg, #d4af37, #a87908)',
       color: '#ffffff',
-      boxShadow: '0 8px 20px rgba(139, 101, 8, 0.18)',
+      boxShadow: '0 7px 18px rgba(139, 101, 8, 0.18)',
     },
   };
 };
