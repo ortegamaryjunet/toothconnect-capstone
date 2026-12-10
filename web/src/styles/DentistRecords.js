@@ -1,6 +1,7 @@
 const createDentistRecordsStyles = ({
   isMobile = false,
   isTablet = false,
+  isVerySmall = false,
   isSmallScreen = false,
 } = {}) => {
   const sidebarWidth = isMobile ? 80 : 230;
@@ -443,30 +444,31 @@ const createDentistRecordsStyles = ({
 
     patientTable: {
       width: '100%',
-      minWidth: isMobile ? 820 : 950,
+      minWidth: isVerySmall ? 900 : 1000,
       borderCollapse: 'collapse',
+      tableLayout: 'auto',
     },
 
     tableHead: {
-      padding: isMobile ? '13px 10px' : '14px 12px',
+      padding: '14px 16px',
       textAlign: 'left',
       borderBottom: '1px solid #edf0f5',
-      fontSize: isMobile ? 13 : 14,
+      fontFamily: 'Arial, sans-serif',
+      fontSize: 13,
+      whiteSpace: 'nowrap',
       color: '#64748b',
       fontWeight: 700,
       background: '#f8fafc',
-      whiteSpace: 'nowrap',
-      fontFamily: 'Arial, sans-serif',
     },
 
     tableCell: {
-      padding: isMobile ? '13px 10px' : '14px 12px',
+      padding: '14px 16px',
       textAlign: 'left',
       borderBottom: '1px solid #edf0f5',
-      fontSize: isMobile ? 13 : 14,
-      color: '#334155',
-      whiteSpace: 'nowrap',
       fontFamily: 'Arial, sans-serif',
+      fontSize: 13,
+      whiteSpace: 'nowrap',
+      color: '#172033',
     },
 
     tableRow: {

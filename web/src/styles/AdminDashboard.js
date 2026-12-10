@@ -270,11 +270,7 @@
 
     summaryGrid: {
       display: 'grid',
-      gridTemplateColumns: isMobile
-        ? '1fr'
-        : isSmallScreen
-          ? 'repeat(2, minmax(0, 1fr))'
-          : 'repeat(4, minmax(0, 1fr))',
+      gridTemplateColumns: isMobile ? '1fr' : isSmallScreen ? 'repeat(2, minmax(0, 1fr))' : 'repeat(4, minmax(0, 1fr))',
       gap: isMobile ? 14 : 18,
       marginBottom: 22,
       width: '100%',
@@ -308,6 +304,7 @@
 
     summaryIconBlue: {
       background: '#dbeafe',
+      color: '#2563eb',
     },
 
     summaryIconGreen: {
