@@ -198,6 +198,42 @@ router.get('/', requireRole('dentist'), async (req, res) => {
       [dentistId]
     );
 
+    const [[todaySummary]] = await pool.query(
+      `SELECT
+        COUNT(*) AS totalToday,
+        SUM(CASE WHEN status = 'scheduled' THEN 1 ELSE 0 END) AS scheduled,
+        SUM(CASE WHEN status = 'arrived' THEN 1 ELSE 0 END) AS waiting,
+        SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS completed,
+        SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) AS cancelled
+      FROM appointments
+      WHERE dentist_id = ?
+        AND DATE(start_time) = CURDATE()`,
+      [dentistId]
+    );
+
+    const [followUpPatients] = await pool.query(
+      `SELECT tp.patient_id, u.name AS patientName,
+              COUNT(*) AS pendingTreatments
+      FROM treatment_plans tp
+      JOIN users u ON u.id = tp.patient_id
+      WHERE tp.dentist_id = ?
+        AND tp.status IN ('planned', 'in_progress')
+      GROUP BY tp.patient_id, u.name
+      ORDER BY MAX(tp.updated_at) DESC
+      LIMIT 5`,
+      [dentistId]
+    );
+
+    const [recentTreatments] = await pool.query(
+      `SELECT tp.id, tp.patient_id, u.name AS patientName, tp.planned_treatment AS treatment, tp.tooth_number, tp.status, tp.date_completed
+      FROM treatment_plans tp
+      JOIN users u ON u.id = tp.patient_id
+      WHERE tp.dentist_id = ?
+      ORDER BY tp.updated_at DESC
+      LIMIT 5`,
+      [dentistId]
+    );
+
     const totalRatings = Number(ratings?.totalRatings || 0);
     const pct = (n) => (totalRatings ? Math.round((Number(n || 0) / totalRatings) * 100) : 0);
 
@@ -206,6 +242,9 @@ router.get('/', requireRole('dentist'), async (req, res) => {
       totalAppointments: Number(totals?.totalAppointments || 0),
       newPatients: Number(newPatients || 0),
       returningPatients: Number(returningPatients || 0),
+      todaySummary,
+      followUpPatients,
+      recentTreatments,
       childCount: Number(ageRows[0]?.childCount || 0),
       teenCount: Number(ageRows[0]?.teenCount || 0),
       adultCount: Number(ageRows[0]?.adultCount || 0),
@@ -299,9 +338,7 @@ router.get('/schedule', requireRole('dentist'), async (req, res) => {
     const workingDays = DAY_NAMES.filter((_, idx) => scheduleMap[idx]).join(', ') || 'N/A';
     const firstRow = scheduleRows[0];
 
-    const workingTime = firstRow
-      ? `${formatTime12h(firstRow.start_time)} - ${formatTime12h(firstRow.end_time)}`
-      : 'N/A';
+    const workingTime = firstRow ? `${formatTime12h(firstRow.start_time)} - ${formatTime12h(firstRow.end_time)}` : 'N/A';
 
     const todayWeekday = new Date().getDay();
     const todayBranchAddress = scheduleMap[todayWeekday]?.branchAddress || null;

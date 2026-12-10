@@ -1,4 +1,3 @@
-
 const cron = require('node-cron');
 const pool = require('../config/db');
 const { sendPushToUser } = require('./push');
@@ -30,13 +29,15 @@ function formatDentistName(name) {
 }
 
 // AUTOMATIC NO SHOW CHECKER
+// Marks unattended appointments as No Show starting the day after their appointment date.
 async function markMissedAppointments() {
   try {
     const [result] = await pool.query(
       `UPDATE appointments
        SET status = 'no_show'
        WHERE status IN ('scheduled', 'rescheduled')
-         AND start_time <= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 15 MINUTE)`
+         AND DATE(CONVERT_TZ(start_time, '+00:00', '+08:00'))
+             < DATE(CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '+08:00'))`
     );
 
     if (result.affectedRows > 0) {
@@ -322,7 +323,7 @@ function startCronJobs() {
     await sendAppointmentReminders();
   });
 
-  // Automatically mark overdue appointments as No Show every minute
+  // Automatically mark appointments from previous clinic dates as No Show
   cron.schedule('* * * * *', async () => {
     await markMissedAppointments();
   });
