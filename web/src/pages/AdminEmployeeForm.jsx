@@ -139,7 +139,7 @@ const filterProfessionalTextInput = makeInputFilter(/[^a-zA-ZÀ-ÿ\s'\-.,()&/:]/
 
 // ─── Primitive field components (stable module-level references) ──────────────
 
-function FieldRaw({ label, name, type = 'text', readOnly = false, value, onChange, placeholder, required = false, min, onInput, maxLength, hasError = false, errorMessage, styles }) {
+function FieldRaw({ label, name, type = 'text', readOnly = false, value, onChange, placeholder, required = false, min, onInput, maxLength, inputMode, hasError = false, errorMessage, styles }) {
   return (
     <div style={styles.field}>
       <label style={styles.label}>
@@ -156,6 +156,7 @@ function FieldRaw({ label, name, type = 'text', readOnly = false, value, onChang
         min={min}
         onInput={onInput}
         maxLength={maxLength}
+        inputMode={inputMode}
         style={{ ...styles.input, ...(readOnly ? styles.readOnlyInput : {}), ...(hasError ? { borderColor: '#dc2626', borderWidth: '2px' } : {}) }}
       />
       {errorMessage && <span style={{ color: '#dc2626', fontSize: '11px', marginTop: '3px', display: 'block' }}>{errorMessage}</span>}
@@ -1092,6 +1093,14 @@ export default function AdminEmployeeForm() {
       ? null : 'Email format is invalid';
   }
 
+  function validateMedicalLicenseNumber(value) {
+    const licenseNumber = String(value ?? '').trim();
+    if (!licenseNumber) return REQUIRED_FIELD_MESSAGE;
+    return /^\d{7}$/.test(licenseNumber)
+      ? null
+      : 'Medical license number must be exactly 7 digits.';
+  }
+
   function validatePositiveNumber(value) {
     if (value === '' || value === null || value === undefined) return null;
     const n = Number(value);
@@ -1211,10 +1220,21 @@ export default function AdminEmployeeForm() {
     );
     setFieldError(activeContactName, contactError);
 
+    const medicalLicenseError = employeeType === 'dentist'
+      ? validateMedicalLicenseNumber(formData.get('licenseNumber'))
+      : null;
+
+    if (employeeType === 'dentist') {
+      setFieldError('licenseNumber', medicalLicenseError);
+    }
+
     const errors = validateRequiredFields(formData);
+    if (medicalLicenseError) errors.add('licenseNumber');
+
     const hasFormatErrors =
-      Object.keys(fieldErrors).some((name) => name !== activeContactName) ||
-      Boolean(contactError);
+      Object.keys(fieldErrors).some((name) => name !== activeContactName && name !== 'licenseNumber') ||
+      Boolean(contactError) ||
+      Boolean(medicalLicenseError);
     if (errors.size > 0 || hasFormatErrors) {
       const onlyProfilePhotoMissing = errors.size === 1 && errors.has('profilePhoto') && !hasFormatErrors;
       const onlySupportingDocumentsMissing =
@@ -2035,8 +2055,17 @@ export default function AdminEmployeeForm() {
               <FieldRaw
                 label="Medical License Number"
                 name="licenseNumber"
-                onInput={(event) => clearRequiredFieldError('licenseNumber', event.target.value)}
-                hasError={formErrors.has('licenseNumber')}
+                inputMode="numeric"
+                onInput={(event) => {
+                  const numericValue = event.target.value.replace(/\D/g, '');
+                  if (event.target.value !== numericValue) {
+                    event.target.value = numericValue;
+                  }
+                  const error = validateMedicalLicenseNumber(numericValue);
+                  setFieldError('licenseNumber', error);
+                  if (!error) clearSubmitError('licenseNumber');
+                }}
+                hasError={formErrors.has('licenseNumber') || Boolean(fieldErrors.licenseNumber)}
                 errorMessage={getRequiredFieldMessage('licenseNumber')}
                 styles={styles}
               />
