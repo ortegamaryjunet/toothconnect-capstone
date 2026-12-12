@@ -4,6 +4,7 @@ const multer = require('multer');
 const path = require('path');
 const pool = require('../config/db');
 const { authenticate, requireRole } = require('../middleware/auth');
+const { parseDeviceBrowser } = require('../utils/deviceParser');
 
 const router = express.Router();
 
@@ -44,6 +45,74 @@ const upload = multer({
 });
 
 router.use(authenticate);
+
+// Save treatment-plan activities in the shared audit_logs table.
+// Audit failures are logged but do not interrupt the main treatment-plan action.
+async function logTreatmentPlanAudit(req, {
+  action,
+  description,
+  importantDetails = 'N/A',
+  patientId = null,
+  dentistId = null,
+  branchId = null,
+  extraDetails = {},
+}) {
+  try {
+    const userId = req.user?.user_id || req.user?.id;
+
+    if (!userId) {
+      console.error('[treatment-plan audit] Missing authenticated user ID.');
+      return;
+    }
+
+    const platform = 'web';
+    const userAgent = req.headers['user-agent'] || '';
+    const deviceBrowser = String(
+      parseDeviceBrowser(userAgent, platform, req.headers['x-app-os']) || userAgent || ''
+    ).slice(0, 120);
+
+    let resolvedBranchId =
+      branchId ||
+      req.user?.branch_id ||
+      req.user?.home_branch_id ||
+      null;
+
+    if (!resolvedBranchId && patientId) {
+      const query = dentistId
+        ? `SELECT branch_id FROM appointments
+           WHERE patient_id = ? AND dentist_id = ?
+           ORDER BY id DESC LIMIT 1`
+        : `SELECT branch_id FROM appointments
+           WHERE patient_id = ?
+           ORDER BY id DESC LIMIT 1`;
+      const queryParams = dentistId ? [patientId, dentistId] : [patientId];
+      const [appointments] = await pool.query(query, queryParams);
+      resolvedBranchId = appointments[0]?.branch_id || null;
+    }
+
+    await pool.query(
+      `INSERT INTO audit_logs
+        (user_id, action, device_browser, log_status, branch_id, details)
+       VALUES (?, ?, ?, 'success', ?, ?)`,
+      [
+        userId,
+        String(action || 'treatment_activity').slice(0, 100),
+        deviceBrowser || null,
+        resolvedBranchId,
+        JSON.stringify({
+          description,
+          importantDetails,
+          module: 'Patient Records',
+          patient_id: patientId,
+          dentist_id: dentistId,
+          ...extraDetails,
+        }),
+      ]
+    );
+  } catch (error) {
+    console.error('[treatment-plan audit]', error);
+  }
+}
 
 async function loadPlanForAccess(planId, user) {
   const [rows] = await pool.query(
@@ -226,6 +295,20 @@ router.post('/', requireRole('dentist', 'admin'), async (req, res) => {
       ]
     );
 
+    await logTreatmentPlanAudit(req, {
+      action: 'treatment_created',
+      description: `Created treatment plan for tooth ${tooth_number}.`,
+      importantDetails: `Patient ID: ${patient_id} | Tooth: ${tooth_number} | Treatment: ${planned_treatment.trim()} | Status: ${planStatus}`,
+      patientId: patient_id,
+      dentistId,
+      extraDetails: {
+        treatment_plan_id: result.insertId,
+        tooth_number,
+        status: planStatus,
+        planned_treatment: planned_treatment.trim(),
+      },
+    });
+
     res.status(201).json({ id: result.insertId, message: 'Treatment plan created' });
   } catch (err) {
     console.error(err);
@@ -275,12 +358,27 @@ router.post('/bulk', requireRole('dentist', 'admin'), async (req, res) => {
       date_completed || null,
     ]);
 
-    await pool.query(
+    const [bulkResult] = await pool.query(
       `INSERT INTO treatment_plans
          (patient_id, dentist_id, tooth_number, planned_treatment, status, notes, date_completed)
        VALUES ?`,
       [values]
     );
+
+    await logTreatmentPlanAudit(req, {
+      action: 'treatment_created',
+      description: `Created ${validTeeth.length} treatment plans.`,
+      importantDetails: `Patient ID: ${patient_id} | Teeth: ${validTeeth.join(', ')} | Treatment: ${cleanTreatment} | Status: ${planStatus}`,
+      patientId: patient_id,
+      dentistId,
+      extraDetails: {
+        created_count: validTeeth.length,
+        tooth_numbers: validTeeth,
+        first_insert_id: bulkResult.insertId || null,
+        status: planStatus,
+        planned_treatment: cleanTreatment,
+      },
+    });
 
     res.status(201).json({ message: `${validTeeth.length} treatment plans created` });
   } catch (err) {
@@ -307,6 +405,36 @@ router.patch('/:id', requireRole('dentist', 'admin'), async (req, res) => {
     const allowedStatuses = ['planned', 'in_progress', 'completed'];
     const planStatus = status && allowedStatuses.includes(status) ? status : plan.status;
 
+    const updatedTreatment = planned_treatment
+      ? planned_treatment.trim()
+      : plan.planned_treatment;
+    const updatedNotes = notes !== undefined
+      ? (notes ? notes.trim() : null)
+      : plan.notes;
+    const updatedDateCompleted = date_completed !== undefined
+      ? (date_completed || null)
+      : plan.date_completed;
+
+    const changes = {};
+    if (updatedTreatment !== plan.planned_treatment) {
+      changes.planned_treatment = {
+        before: plan.planned_treatment,
+        after: updatedTreatment,
+      };
+    }
+    if (planStatus !== plan.status) {
+      changes.status = { before: plan.status, after: planStatus };
+    }
+    if (updatedNotes !== plan.notes) {
+      changes.notes_updated = true;
+    }
+    if (String(updatedDateCompleted || '') !== String(plan.date_completed || '')) {
+      changes.date_completed = {
+        before: plan.date_completed || null,
+        after: updatedDateCompleted,
+      };
+    }
+
     await pool.query(
       `UPDATE treatment_plans
        SET planned_treatment = ?,
@@ -314,14 +442,23 @@ router.patch('/:id', requireRole('dentist', 'admin'), async (req, res) => {
            notes = ?,
            date_completed = ?
        WHERE id = ?`,
-      [
-        planned_treatment ? planned_treatment.trim() : plan.planned_treatment,
-        planStatus,
-        notes !== undefined ? (notes ? notes.trim() : null) : plan.notes,
-        date_completed !== undefined ? (date_completed || null) : plan.date_completed,
-        id,
-      ]
+      [updatedTreatment, planStatus, updatedNotes, updatedDateCompleted, id]
     );
+
+    await logTreatmentPlanAudit(req, {
+      action: 'treatment_updated',
+      description: `Updated treatment plan for tooth ${plan.tooth_number}.`,
+      importantDetails: `Treatment Plan ID: ${id} | Patient ID: ${plan.patient_id} | Tooth: ${plan.tooth_number} | Status: ${plan.status} to ${planStatus}`,
+      patientId: plan.patient_id,
+      dentistId: plan.dentist_id,
+      extraDetails: {
+        treatment_plan_id: id,
+        tooth_number: plan.tooth_number,
+        previous_status: plan.status,
+        new_status: planStatus,
+        changes,
+      },
+    });
 
     res.json({ message: 'Treatment plan updated' });
   } catch (err) {
@@ -345,6 +482,21 @@ router.delete('/:id', requireRole('dentist', 'admin'), async (req, res) => {
     }
 
     await pool.query('DELETE FROM treatment_plans WHERE id = ?', [id]);
+
+    await logTreatmentPlanAudit(req, {
+      action: 'treatment_deleted',
+      description: `Deleted treatment plan for tooth ${plan.tooth_number}.`,
+      importantDetails: `Treatment Plan ID: ${id} | Patient ID: ${plan.patient_id} | Tooth: ${plan.tooth_number} | Treatment: ${plan.planned_treatment}`,
+      patientId: plan.patient_id,
+      dentistId: plan.dentist_id,
+      extraDetails: {
+        treatment_plan_id: id,
+        tooth_number: plan.tooth_number,
+        planned_treatment: plan.planned_treatment,
+        previous_status: plan.status,
+      },
+    });
+
     res.json({ message: 'Treatment plan deleted' });
   } catch (err) {
     console.error(err);
@@ -402,6 +554,20 @@ router.post(
         [values]
       );
 
+      await logTreatmentPlanAudit(req, {
+        action: 'treatment_attachments_uploaded',
+        description: `Uploaded ${req.files.length} attachment${req.files.length === 1 ? '' : 's'} to a treatment plan.`,
+        importantDetails: `Treatment Plan ID: ${planId} | Patient ID: ${plan.patient_id} | Files: ${req.files.map((file) => file.originalname).join(', ')}`,
+        patientId: plan.patient_id,
+        dentistId: plan.dentist_id,
+        branchId: plan.branch_id,
+        extraDetails: {
+          treatment_plan_id: planId,
+          attachment_count: req.files.length,
+          file_names: req.files.map((file) => file.originalname),
+        },
+      });
+
       const attachmentsByPlan = await listAttachments([planId]);
       res.status(201).json({
         message: 'Attachments uploaded',
@@ -424,7 +590,7 @@ router.delete('/attachments/:attachmentId', requireRole('dentist'), async (req, 
 
   try {
     const [rows] = await pool.query(
-      `SELECT tpa.*, tp.dentist_id
+      `SELECT tpa.*, tp.dentist_id, tp.patient_id
        FROM treatment_plan_attachments tpa
        JOIN treatment_plans tp ON tp.id = tpa.treatment_plan_id
        WHERE tpa.id = ?`,
@@ -439,6 +605,19 @@ router.delete('/attachments/:attachmentId', requireRole('dentist'), async (req, 
     }
 
     await pool.query('DELETE FROM treatment_plan_attachments WHERE id = ?', [attachmentId]);
+
+    await logTreatmentPlanAudit(req, {
+      action: 'treatment_attachment_deleted',
+      description: 'Deleted an attachment from a treatment plan.',
+      importantDetails: `Attachment ID: ${attachmentId} | Treatment Plan ID: ${attachment.treatment_plan_id} | File: ${attachment.file_name}`,
+      patientId: attachment.patient_id || null,
+      dentistId: attachment.dentist_id,
+      extraDetails: {
+        attachment_id: attachmentId,
+        treatment_plan_id: attachment.treatment_plan_id,
+        file_name: attachment.file_name,
+      },
+    });
 
     if (attachment.file_url) {
       const relativePath = String(attachment.file_url).replace(/^\/uploads\//, '');
