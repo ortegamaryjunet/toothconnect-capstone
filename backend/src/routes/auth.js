@@ -1707,13 +1707,20 @@ router.post('/register/verify', async (req, res) => {
   }
 });
 
+
 router.post('/login', async (req, res) => {
   const { email, password } = req.body;
   const platform = String(req.body.platform || 'mobile').toLowerCase();
+
   if (!email || !password) {
     return res.status(400).json({ message: 'Email and password are required' });
   }
-  const normalizedEmail = email.trim().toLowerCase();
+
+  if (!['web', 'mobile'].includes(platform)) {
+    return res.status(400).json({ message: 'Invalid platform' });
+  }
+
+  const normalizedEmail = String(email).trim().toLowerCase();
 
   try {
     const [users] = await pool.query(
@@ -1726,14 +1733,66 @@ router.post('/login', async (req, res) => {
        WHERE LOWER(u.email) = ?`,
       [normalizedEmail]
     );
+
     if (users.length === 0) {
       return res.status(401).json({ message: 'Incorrect email or password.' });
     }
+
     const user = users[0];
-    const lockedUntil = user.login_lockout_until ? new Date(user.login_lockout_until) : null;
-    if (user.role === 'patient' && lockedUntil && lockedUntil.getTime() > Date.now()) {
-      const activeLockout = await normalizeActiveMobileLoginLockout(user, lockedUntil);
-      const remainingMinutes = Math.max(1, Math.ceil(activeLockout.remainingSeconds / 60));
+    const userAgent = req.headers['user-agent'];
+    const deviceBrowser = parseDeviceBrowser(
+      userAgent,
+      platform,
+      req.headers['x-app-os']
+    );
+
+    const logAuthActivity = async ({
+      action,
+      status,
+      description,
+      importantDetails,
+    }) => {
+      try {
+        await pool.query(
+          `INSERT INTO audit_logs
+            (user_id, action, device_browser, log_status, details)
+           VALUES (?, ?, ?, ?, ?)`,
+          [
+            user.id,
+            action,
+            deviceBrowser || null,
+            status,
+            JSON.stringify({
+              description,
+              importantDetails,
+              platform,
+            }),
+          ]
+        );
+      } catch (auditError) {
+        console.error('[login audit log]', auditError);
+      }
+    };
+
+    const lockedUntil = user.login_lockout_until
+      ? new Date(user.login_lockout_until)
+      : null;
+
+    if (
+      user.role === 'patient' &&
+      lockedUntil &&
+      lockedUntil.getTime() > Date.now()
+    ) {
+      const activeLockout = await normalizeActiveMobileLoginLockout(
+        user,
+        lockedUntil
+      );
+
+      const remainingMinutes = Math.max(
+        1,
+        Math.ceil(activeLockout.remainingSeconds / 60)
+      );
+
       return res.status(423).json({
         message: loginLockoutMessage(remainingMinutes),
         locked: true,
@@ -1741,8 +1800,14 @@ router.post('/login', async (req, res) => {
         retry_after_seconds: activeLockout.remainingSeconds,
       });
     }
-    if (user.role === 'patient' && lockedUntil && lockedUntil.getTime() <= Date.now()) {
+
+    if (
+      user.role === 'patient' &&
+      lockedUntil &&
+      lockedUntil.getTime() <= Date.now()
+    ) {
       user.failed_login_attempts = 0;
+
       await pool.query(
         `UPDATE users
          SET failed_login_attempts = 0,
@@ -1753,27 +1818,44 @@ router.post('/login', async (req, res) => {
     }
 
     if (platform === 'mobile' && user.role !== 'patient') {
-      return res.status(403).json({ message: 'Staff log in via the web app' });
-    }
-    if (platform === 'web' && user.role === 'patient') {
-      return res.status(403).json({ message: 'Patients use the mobile app to log in' });
+      return res.status(403).json({
+        message: 'Staff log in via the web app',
+      });
     }
 
-    const ok = await bcrypt.compare(password, user.password_hash);
-    if (!ok) {
-      const deviceBrowser = parseDeviceBrowser(req.headers['user-agent'], platform, req.headers['x-app-os']);
-      pool.query(
-        `INSERT INTO audit_logs (user_id, action, device_browser, log_status) VALUES (?, 'login_failed', ?, 'failed')`,
-        [user.id, deviceBrowser]
-      ).catch(() => {});
+    if (platform === 'web' && user.role === 'patient') {
+      return res.status(403).json({
+        message: 'Patients use the mobile app to log in',
+      });
+    }
+
+    const passwordIsValid = await bcrypt.compare(
+      password,
+      user.password_hash
+    );
+
+    if (!passwordIsValid) {
+      await logAuthActivity({
+        action: 'login_failed',
+        status: 'failed',
+        description: 'Failed login attempt due to an incorrect password.',
+        importantDetails: 'Incorrect password',
+      });
+
       if (user.role !== 'patient') {
-        return res.status(401).json({ message: 'Incorrect email or password.' });
+        return res.status(401).json({
+          message: 'Incorrect email or password.',
+        });
       }
 
       const nextAttempts = Number(user.failed_login_attempts || 0) + 1;
+
       if (nextAttempts >= LOGIN_MAX_FAILED_ATTEMPTS) {
         const lockoutMinutes = getNextLoginLockoutMinutes(user);
-        const lockedUntilNext = new Date(Date.now() + lockoutMinutes * 60 * 1000);
+        const lockedUntilNext = new Date(
+          Date.now() + lockoutMinutes * 60 * 1000
+        );
+
         await pool.query(
           `UPDATE users
            SET failed_login_attempts = ?,
@@ -1787,6 +1869,7 @@ router.post('/login', async (req, res) => {
             user.id,
           ]
         );
+
         return res.status(423).json({
           message: loginLockoutMessage(lockoutMinutes),
           locked: true,
@@ -1794,6 +1877,7 @@ router.post('/login', async (req, res) => {
           retry_after_seconds: lockoutMinutes * 60,
         });
       }
+
       await pool.query(
         `UPDATE users
          SET failed_login_attempts = ?,
@@ -1801,6 +1885,7 @@ router.post('/login', async (req, res) => {
          WHERE id = ?`,
         [nextAttempts, user.id]
       );
+
       return res.status(401).json({
         message: 'Incorrect email or password.',
         attempts_remaining: LOGIN_MAX_FAILED_ATTEMPTS - nextAttempts,
@@ -1808,11 +1893,15 @@ router.post('/login', async (req, res) => {
     }
 
     if (user.status !== 'Active') {
-      return res.status(403).json({ message: 'Account is inactive' });
+      return res.status(403).json({
+        message: 'Account is inactive',
+      });
     }
 
     if (user.role === 'patient' && !user.email_verified) {
-      return res.status(403).json({ message: 'Email not verified. Please complete registration.' });
+      return res.status(403).json({
+        message: 'Email not verified. Please complete registration.',
+      });
     }
 
     if (user.role === 'patient') {
@@ -1826,18 +1915,24 @@ router.post('/login', async (req, res) => {
       );
     }
 
-    const userAgent = req.headers['user-agent'];
-    const { accessToken, refreshToken, branches } = await issueTokens(user, platform, userAgent);
+    const { accessToken, refreshToken, branches } = await issueTokens(
+      user,
+      platform,
+      userAgent
+    );
 
-    if (platform === 'web') setRefreshCookie(res, refreshToken);
+    if (platform === 'web') {
+      setRefreshCookie(res, refreshToken);
+    }
 
-    const loginDeviceBrowser = parseDeviceBrowser(userAgent, platform, req.headers['x-app-os']);
-    pool.query(
-      `INSERT INTO audit_logs (user_id, action, device_browser, log_status) VALUES (?, 'login_success', ?, 'success')`,
-      [user.id, loginDeviceBrowser]
-    ).catch(() => {});
+    await logAuthActivity({
+      action: 'login_success',
+      status: 'success',
+      description: 'Successfully logged in',
+      importantDetails: 'Staff account login',
+    });
 
-    res.json({
+    return res.json({
       accessToken,
       refreshToken: platform === 'mobile' ? refreshToken : undefined,
       user: {
@@ -1853,8 +1948,8 @@ router.post('/login', async (req, res) => {
       },
     });
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ message: 'Server error' });
+    console.error('[login]', err);
+    return res.status(500).json({ message: 'Server error' });
   }
 });
 
@@ -1919,38 +2014,113 @@ router.post('/refresh', async (req, res) => {
 });
 
 router.post('/logout', authenticate, async (req, res) => {
-  const platform = req.body.platform || (req.cookies?.refresh_token ? 'web' : 'mobile');
-  const submittedToken = platform === 'web' ? req.cookies?.refresh_token : req.body.refreshToken;
+  const platform = String(
+    req.body?.platform || (req.cookies?.refresh_token ? 'web' : 'mobile')
+  ).trim().toLowerCase();
+
+  if (!['web', 'mobile'].includes(platform)) {
+    return res.status(400).json({ message: 'Invalid platform' });
+  }
+
+  // issueTokens() signs the access token with the user_id claim.
+  const userId = Number(req.user?.user_id || req.user?.id);
+
+  if (!Number.isInteger(userId) || userId <= 0) {
+    return res.status(401).json({ message: 'Not authenticated' });
+  }
+
+  const submittedToken = platform === 'web'
+    ? req.cookies?.refresh_token
+    : req.body?.refreshToken;
 
   try {
+    const deviceBrowser = parseDeviceBrowser(
+      req.headers['user-agent'],
+      platform,
+      req.headers['x-app-os']
+    );
+
+    // Confirm this is a staff account before creating a staff audit entry.
+    const [users] = await pool.query(
+      `SELECT id, role FROM users WHERE id = ? LIMIT 1`,
+      [userId]
+    );
+
+    if (!users.length) {
+      return res.status(401).json({ message: 'User not found' });
+    }
+
+    const userRole = String(users[0].role || '').trim().toLowerCase();
+
+    if (!['admin', 'dentist', 'receptionist'].includes(userRole)) {
+      return res.status(403).json({ message: 'Staff account required' });
+    }
+
+    // Write the audit row before attempting refresh-token revocation.
+    const [auditResult] = await pool.query(
+      `INSERT INTO audit_logs
+        (user_id, action, device_browser, log_status, details)
+       VALUES (?, 'logout', ?, 'success', ?)`,
+      [
+        userId,
+        String(deviceBrowser || '').slice(0, 120) || null,
+        JSON.stringify({
+          description: 'Successfully logged out',
+          importantDetails: 'Staff account logout',
+          platform,
+          logout_type: 'manual',
+        }),
+      ]
+    );
+
+    // Revoke only the submitted refresh token. A revoke failure does not
+    // undo the audit record that has already been written.
     if (submittedToken) {
-      const [tokens] = await pool.query(
-        `SELECT id, token_hash FROM refresh_tokens
-         WHERE user_id = ? AND platform = ? AND revoked_at IS NULL`,
-        [req.user.user_id, platform]
-      );
-      for (const t of tokens) {
-        if (await verifyRefreshTokenHash(submittedToken, t.token_hash)) {
-          await pool.query('UPDATE refresh_tokens SET revoked_at = NOW() WHERE id = ?', [t.id]);
-          break;
+      try {
+        const [tokens] = await pool.query(
+          `SELECT id, token_hash
+           FROM refresh_tokens
+           WHERE user_id = ?
+             AND platform = ?
+             AND revoked_at IS NULL`,
+          [userId, platform]
+        );
+
+        for (const token of tokens) {
+          if (await verifyRefreshTokenHash(submittedToken, token.token_hash)) {
+            await pool.query(
+              `UPDATE refresh_tokens
+               SET revoked_at = NOW()
+               WHERE id = ? AND user_id = ? AND platform = ?`,
+              [token.id, userId, platform]
+            );
+            break;
+          }
         }
+      } catch (tokenError) {
+        console.error('[logout refresh-token revoke]', tokenError);
       }
     }
 
     if (platform === 'web') {
-      res.clearCookie('refresh_token', { path: '/api/auth' });
+      res.clearCookie('refresh_token', {
+        path: '/api/auth',
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+      });
     }
 
-    const logoutDeviceBrowser = parseDeviceBrowser(req.headers['user-agent'], platform, req.headers['x-app-os']);
-    pool.query(
-      `INSERT INTO audit_logs (user_id, action, device_browser, log_status) VALUES (?, 'logout', ?, 'success')`,
-      [req.user.user_id, logoutDeviceBrowser]
-    ).catch(() => {});
-
-    res.json({ message: 'Logged out' });
+    return res.json({
+      message: 'Logged out',
+      audit_logged: Boolean(auditResult?.insertId),
+      audit_id: auditResult?.insertId || null,
+    });
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ message: 'Server error' });
+    console.error('[logout audit logging]', err);
+    return res.status(500).json({
+      message: 'Unable to complete logout. Audit logging failed.',
+    });
   }
 });
 
@@ -3449,6 +3619,7 @@ router.post('/staff-profile/me/previous-work', authenticate, requireRole('dentis
 router.delete('/staff-profile/me/previous-work/:id', authenticate, requireRole('dentist', 'receptionist'), async (req, res) => {
   const entryId = Number.parseInt(req.params.id, 10);
   if (!entryId) return res.status(400).json({ message: 'Invalid id' });
+  
   try {
     const profile = await fetchStaffProfileBy('sp.user_id = ?', [req.user.user_id]);
     if (!profile) return res.status(404).json({ message: 'Staff profile not found' });
@@ -3456,6 +3627,7 @@ router.delete('/staff-profile/me/previous-work/:id', authenticate, requireRole('
       'SELECT id FROM staff_previous_work WHERE id = ? AND staff_profile_id = ?',
       [entryId, profile.profileId]
     );
+    
     if (!rows.length) return res.status(404).json({ message: 'Work history entry not found' });
     await pool.query('DELETE FROM staff_previous_work WHERE id = ?', [entryId]);
     res.json({ message: 'Work history deleted' });
