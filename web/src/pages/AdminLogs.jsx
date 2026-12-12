@@ -1,3 +1,4 @@
+
 import { Link } from 'react-router-dom';
 import { useEffect, useMemo, useState } from 'react';
 
@@ -10,13 +11,11 @@ import NotificationUnreadBadge from '../components/NotificationUnreadBadge';
 import clinicLogo from '../assets/clinicLogo/clinic-logo.png';
 
 export default function AdminLogs() {
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
   const adminName = user?.name || 'Admin';
 
   const [showLogoutModal, setShowLogoutModal] = useState(false);
-
   const [screenWidth, setScreenWidth] = useState(typeof window !== 'undefined' ? window.innerWidth : 1200);
-
   const [searchValue, setSearchValue] = useState('');
 
   const [fromDate, setFromDate] = useState('');
@@ -42,14 +41,19 @@ export default function AdminLogs() {
     appointment_cancelled: 'Appointments',
     appointment_status_changed: 'Appointments',
     appointment_consumption: 'Inventory',
+    appointment_consumption_updated: 'Inventory',
     payment_recorded_by_staff: 'Payments',
     payment_status_updated: 'Payments',
     payment_receipt_reupload_enabled: 'Payments',
     payment_amount_updated: 'Payments',
     treatment_created: 'Patient Records',
     treatment_deleted: 'Patient Records',
+    inventory_item_added: 'Inventory',
+    inventory_item_updated: 'Inventory',
+    inventory_item_deleted: 'Inventory',
     inventory_restock: 'Inventory',
     inventory_purchase_expense: 'Inventory',
+    service_kit_managed: 'Inventory',
   };
 
   const ACTION_LABEL_MAP = {
@@ -61,14 +65,19 @@ export default function AdminLogs() {
     appointment_cancelled: 'Cancelled appointment',
     appointment_status_changed: 'Updated appointment status',
     appointment_consumption: 'Recorded service consumption',
+    appointment_consumption_updated: 'Updated service consumption',
     payment_recorded_by_staff: 'Recorded payment',
     payment_status_updated: 'Updated payment status',
     payment_receipt_reupload_enabled: 'Enabled receipt reupload',
     payment_amount_updated: 'Updated payment amount',
     treatment_created: 'Added treatment',
     treatment_deleted: 'Deleted treatment',
+    inventory_item_added: 'Added inventory item',
+    inventory_item_updated: 'Updated inventory item',
+    inventory_item_deleted: 'Deleted inventory item',
     inventory_restock: 'Restocked inventory',
     inventory_purchase_expense: 'Created purchase expense',
+    service_kit_managed: 'Managed service kit',
   };
 
   const isMobile = screenWidth <= 850;
@@ -81,13 +90,39 @@ export default function AdminLogs() {
     isSmallScreen,
   });
 
+  function formatDeviceBrowser(userAgent) {
+    if (!userAgent) return 'N/A';
+
+    const ua = String(userAgent);
+    let browser = 'Unknown Browser';
+    let os = 'Unknown OS';
+
+    if (/Edg\//i.test(ua)) browser = 'Edge';
+    else if (/OPR\//i.test(ua)) browser = 'Opera';
+    else if (/Chrome\//i.test(ua)) browser = 'Chrome';
+    else if (/Firefox\//i.test(ua)) browser = 'Firefox';
+    else if (/Safari\//i.test(ua)) browser = 'Safari';
+
+    if (/Windows NT/i.test(ua)) os = 'Windows';
+    else if (/Mac OS X|Macintosh/i.test(ua)) os = 'macOS';
+    else if (/iPhone|iPad|iPod/i.test(ua)) os = 'iOS';
+    else if (/Android/i.test(ua)) os = 'Android';
+    else if (/Linux/i.test(ua)) os = 'Linux';
+
+    return `${browser} / ${os}`;
+  }
+
   function formatLogDateTime(isoString) {
     if (!isoString) return '';
 
     const date = new Date(isoString);
+
+    if (Number.isNaN(date.getTime())) return '';
+
     const year = date.getFullYear();
     const month = String(date.getMonth() + 1).padStart(2, '0');
     const day = String(date.getDate()).padStart(2, '0');
+
     const time = date.toLocaleTimeString('en-US', {
       hour: '2-digit',
       minute: '2-digit',
@@ -97,24 +132,76 @@ export default function AdminLogs() {
   }
 
   useEffect(() => {
+    let isMounted = true;
+
+    const defaultActivityDetails = {
+      login_success: 'Successfully logged in through the web application.',
+      login_failed: 'Failed login attempt.',
+      logout: 'Successfully logged out from the web application.',
+      password_changed: 'Account password was changed.',
+    };
+
+    const defaultImportantDetails = {
+      login_success: 'Successful staff authentication',
+      login_failed: 'Invalid email or password',
+      logout: 'Staff session ended successfully',
+      password_changed: 'Account security credentials updated',
+    };
+
     listAuditLogs()
       .then((data) => {
-        const rows = (data.logs || []).map((row) => ({
-          id: row.id,
-          dateTime: formatLogDateTime(row.created_at),
-          role: row.user_role ? row.user_role.charAt(0).toUpperCase() + row.user_role.slice(1) : 'Unknown',
-          name: row.user_name || 'Unknown',
-          action: ACTION_LABEL_MAP[row.action] || row.action || 'Unknown action',
-          activityDetails: row.description || row.activity_details || 'No activity details available',
-          importantDetails: row.important_details || row.details || 'N/A',
-          module: MODULE_MAP[row.action] || row.module || 'System',
-          deviceBrowser: row.device_browser || 'N/A',
-          status: row.log_status === 'failed' ? 'Failed' : 'Success',
-        }));
+        if (!isMounted) return;
+
+        const rows = (data.logs || []).map((row) => {
+          const action = String(row.action || '').toLowerCase();
+
+          const description = row.description;
+          const importantDetails = row.important_details;
+
+          return {
+            id: row.id,
+            dateTime: formatLogDateTime(row.created_at),
+
+            role: row.user_role
+              ? row.user_role.charAt(0).toUpperCase() + row.user_role.slice(1)
+              : 'Unknown',
+
+            name: row.user_name || 'Unknown',
+
+            action: ACTION_LABEL_MAP[action] || row.action || 'Unknown action',
+
+            activityDetails:
+              description && description !== 'No activity details available'
+                ? description
+                : defaultActivityDetails[action] || 'No activity details available',
+
+            importantDetails:
+              importantDetails && importantDetails !== 'N/A'
+                ? importantDetails
+                : defaultImportantDetails[action] || 'N/A',
+
+            module: row.module || MODULE_MAP[action] || 'System',
+
+            deviceBrowser: row.device_browser || 'N/A',
+
+            status:
+              String(row.log_status).toLowerCase() === 'failed'
+                ? 'Failed'
+                : 'Success',
+          };
+        });
 
         setAuditLogs(rows);
       })
-      .catch(() => {});
+      .catch((error) => {
+        if (isMounted) {
+          console.error('Failed to load audit logs:', error);
+        }
+      });
+
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -190,12 +277,12 @@ export default function AdminLogs() {
         deviceBrowser.includes(search);
 
       const matchesFromDate = !appliedFromDate || rowDate >= appliedFromDate;
-
       const matchesToDate = !appliedToDate || rowDate <= appliedToDate;
+      const matchesRole =
+        appliedRoleFilter === 'all' ||
+        role === appliedRoleFilter.toLowerCase();
 
-      const matchesRole = appliedRoleFilter === 'all' || role === appliedRoleFilter.toLowerCase();
-
-      return (matchesSearch && matchesFromDate && matchesToDate && matchesRole);
+      return matchesSearch && matchesFromDate && matchesToDate && matchesRole;
     });
   }, [
     auditLogs,
@@ -376,21 +463,13 @@ export default function AdminLogs() {
             <div style={styles.heroContent}>
               <span style={styles.heroBadge}>Audit Logs</span>
 
-              <h2 style={styles.heroTitle}>
-                Monitor staff activity, access logs, and system records.
-              </h2>
+              <h2 style={styles.heroTitle}>Monitor staff activity, access logs, and system records.</h2>
 
-              <p style={styles.heroText}>
-                Track admin, dentist, and receptionist actions in one organized
-                audit log.
-              </p>
+              <p style={styles.heroText}>Track admin, dentist, and receptionist actions in one organized audit log.</p>
             </div>
 
             <div style={styles.heroIconBox}>
-              <i
-                className="fi fi-rr-clipboard-list-check"
-                style={styles.heroIcon}
-              ></i>
+              <i className="fi fi-rr-clipboard-list-check" style={styles.heroIcon}></i>
             </div>
           </section>
 
@@ -415,9 +494,7 @@ export default function AdminLogs() {
                   <input
                     type="date"
                     value={fromDate}
-                    onChange={(event) =>
-                      handleFromDateChange(event.target.value)
-                    }
+                    onChange={(event) => handleFromDateChange(event.target.value)}
                     style={styles.dateFilter}
                   />
                 </div>
@@ -429,9 +506,7 @@ export default function AdminLogs() {
                     type="date"
                     value={toDate}
                     min={fromDate || undefined}
-                    onChange={(event) =>
-                      handleToDateChange(event.target.value)
-                    }
+                    onChange={(event) => handleToDateChange(event.target.value)}
                     style={styles.dateFilter}
                   />
                 </div>
@@ -486,9 +561,7 @@ export default function AdminLogs() {
                 <tbody>
                   {paginatedLogs.length === 0 ? (
                     <tr>
-                      <td colSpan="9" style={styles.emptyRow}>
-                        No audit records found.
-                      </td>
+                      <td colSpan="9" style={styles.emptyRow}>No audit records found.</td>
                     </tr>
                   ) : (
                     paginatedLogs.map((log) => (
@@ -503,10 +576,7 @@ export default function AdminLogs() {
                         <td style={styles.tableCell}>{log.deviceBrowser}</td>
                         <td style={styles.tableCell}>
                           <span style={getStatusStyle(log.status)}>
-                            <i
-                              className={getStatusIcon(log.status)}
-                              style={styles.statusIcon}
-                            ></i>
+                            <i className={getStatusIcon(log.status)} style={styles.statusIcon}></i>
                             {log.status}
                           </span>
                         </td>
@@ -518,7 +588,16 @@ export default function AdminLogs() {
             </div>
 
             <div style={styles.pagination}>
-              <button type="button" onClick={prevPage} disabled={currentPage === 1} style={{ ...styles.pageBtn, ...styles.prevPageBtn, ...(currentPage === 1 ? styles.pageBtnDisabled : {}) }}>
+              <button
+                type="button"
+                onClick={prevPage}
+                disabled={currentPage === 1}
+                style={{
+                  ...styles.pageBtn,
+                  ...styles.prevPageBtn,
+                  ...(currentPage === 1 ? styles.pageBtnDisabled : {}),
+                }}
+              >
                 Previous
               </button>
 
@@ -528,7 +607,16 @@ export default function AdminLogs() {
                   : `Page ${currentPage} of ${totalPages}`}
               </span>
 
-              <button type="button" onClick={nextPage} disabled={currentPage >= totalPages} style={{ ...styles.pageBtn, ...styles.nextPageBtn, ...(currentPage >= totalPages ? styles.pageBtnDisabled : {}) }}>
+              <button
+                type="button"
+                onClick={nextPage}
+                disabled={currentPage >= totalPages}
+                style={{
+                  ...styles.pageBtn,
+                  ...styles.nextPageBtn,
+                  ...(currentPage >= totalPages ? styles.pageBtnDisabled : {}),
+                }}
+              >
                 Next
               </button>
             </div>
@@ -540,10 +628,7 @@ export default function AdminLogs() {
         <div style={styles.modal} onClick={handleModalOverlayClick}>
           <div style={styles.modalContent}>
             <div style={styles.modalIcon}>
-              <i
-                className="fi fi-rr-sign-out-alt"
-                style={styles.modalIconText}
-              ></i>
+              <i className="fi fi-rr-sign-out-alt" style={styles.modalIconText}></i>
             </div>
 
             <h2 style={styles.modalTitle}>Confirm Logout</h2>
