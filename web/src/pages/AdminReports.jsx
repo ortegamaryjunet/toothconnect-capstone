@@ -1,14 +1,7 @@
 import { Link, useSearchParams } from 'react-router-dom';
 import { useEffect, useMemo, useState } from 'react';
 
-import {
-  getClinicDentistPerformance,
-  getConsumptionReport,
-  getPatientTreatmentReport,
-  getPatientVisitReport,
-  getPatientSatisfactionReport,
-  getStockAvailabilityReport,
-} from '../api/reports';
+import { getClinicDentistPerformance, getConsumptionReport, getPatientTreatmentReport, getPatientVisitReport, getPatientSatisfactionReport, getStockAvailabilityReport, } from '../api/reports';
 import { getRevenueReport } from '../api/payments';
 import { listAuditLogs } from '../api/auditLogs';
 import api from '../api/axios';
@@ -29,203 +22,29 @@ async function loadPdfTools() {
 }
 
 const reportOptions = [
-  {
-    value: 'clinicDentist',
-    label: 'Clinic and Dentist Performance',
-  },
-  {
-    value: 'satisfaction',
-    label: 'Patient Satisfaction Ratings and Feedback',
-  },
-  {
-    value: 'revenue',
-    label: 'Revenue, Income, and Expense',
-  },
-  {
-    value: 'visits',
-    label: 'Patient Visit',
-  },
-  {
-    value: 'treatments',
-    label: 'Patient Treatment',
-  },
-  {
-    value: 'stockAvailability',
-    label: 'Stock Items Availability',
-  },
-  {
-    value: 'consumption',
-    label: 'Monthly and Quarterly Consumption',
-  },
-  {
-    value: 'audit',
-    label: 'Audit Trails and Activity Logs',
-  },
+  { value: 'clinicDentist', label: 'Clinic and Dentist Performance' },
+  { value: 'satisfaction', label: 'Patient Satisfaction Ratings and Feedback' },
+  { value: 'revenue', label: 'Revenue, Income, and Expense' },
+  { value: 'visits', label: 'Patient Visit' },
+  { value: 'treatments', label: 'Patient Treatment' },
+  { value: 'inventory', label: 'Inventory Reports' },
+  { value: 'stockAvailability', label: 'Stock Items Availability' },
+  { value: 'consumption', label: 'Monthly and Quarterly Consumption' },
+  { value: 'audit', label: 'Audit Trails and Activity Logs' },
 ];
 
 const reportData = {
-  clinicDentist: {
-    title: 'Clinic and Dentist Performance Reports',
-    mainChartTitle: 'Completed Appointments by Dentist',
-    statusChartTitle: 'Dentist Rating Distribution',
-    labels: [],
-    mainData: [],
-    statusLabels: ['1 Star', '2 Stars', '3 Stars', '4 Stars', '5 Stars'],
-    statusData: [0, 0, 0, 0, 0],
-    headers: [
-      'ID',
-      'Dentist Name',
-      'Total Patients',
-      'Treatments Done',
-      'Rating',
-      'Date',
-    ],
-    rows: [],
-  },
-
-  satisfaction: {
-    title: 'Patient Satisfaction Ratings and Feedback Reports',
-    mainChartTitle: 'Average Rating by Dentist',
-    statusChartTitle: 'Rating Distribution',
-    labels: [],
-    mainData: [],
-    statusLabels: ['1 Star', '2 Stars', '3 Stars', '4 Stars', '5 Stars'],
-    statusData: [0, 0, 0, 0, 0],
-    headers: [
-      'ID',
-      'Patient Name',
-      'Rating',
-      'Feedback',
-      'Dentist',
-      'Date',
-    ],
-    rows: [],
-  },
-
-  revenue: {
-    title: 'Revenue, Income, and Expense Reports',
-    mainChartTitle: 'Revenue and Expense Overview',
-    statusChartTitle: 'Financial Status',
-    summary: {
-      totalRecords: 0,
-      activeData: 0,
-      thisMonth: 0,
-      attention: 0,
-    },
-    labels: [],
-    mainData: [],
-    statusLabels: ['Income', 'Expense', 'Net'],
-    statusData: [0, 0, 0],
-    headers: ['ID', 'Date', 'Description', 'Income', 'Expense', 'Net Amount', 'Status'],
-    rows: [],
-  },
-
-  visits: {
-    title: 'Patient Visit Reports',
-    mainChartTitle: 'Patient Visits by Month',
-    statusChartTitle: 'Appointment Status',
-    labels: [],
-    mainData: [],
-    statusLabels: [],
-    statusData: [],
-    headers: ['ID', 'Patient Name', 'Branch Location', 'Dentist', 'Visit Date', 'Purpose', 'Status'],
-    rows: [],
-  },
-
-  treatments: {
-    title: 'Patient Treatment Reports',
-    mainChartTitle: 'Patient Treatments by Month',
-    statusChartTitle: 'Treatment Types',
-    labels: [],
-    mainData: [],
-    statusLabels: [],
-    statusData: [],
-    headers: [
-      'ID',
-      'Patient Name',
-      'Branch Location',
-      'Treatment',
-      'Tooth',
-      'Dentist',
-      'Treatment Date',
-      'Notes',
-      'Status',
-    ],
-    rows: [],
-  },
-
-  stockAvailability: {
-    title: 'Stock Items Availability Reports',
-    mainChartTitle: 'Available Quantity by Item Type',
-    statusChartTitle: 'Stock Status',
-    labels: [],
-    mainData: [],
-    statusLabels: ['Available', 'Low Stock', 'Out of Stock'],
-    statusData: [0, 0, 0],
-    headers: [
-      'ID',
-      'Item Name',
-      'Branch Location',
-      'Item Type',
-      'Category',
-      'Quantity',
-      'Unit',
-      'Status',
-    ],
-    rows: [],
-  },
-
-  consumption: {
-    title: 'Monthly and Quarterly Consumption Reports',
-    mainChartTitle: 'Consumed Quantity by Month',
-    statusChartTitle: 'Consumption Status',
-    labels: [],
-    mainData: [],
-    statusLabels: ['Normal', 'High'],
-    statusData: [0, 0],
-    headers: [
-      'ID',
-      'Item Name',
-      'Branch Location',
-      'Category',
-      'Month',
-      'Quarter',
-      'Consumed Quantity',
-      'Status',
-    ],
-    rows: [],
-  },
-
-  audit: {
-    title: 'Audit Trails and Activity Logs Reports',
-    mainChartTitle: 'Audit Activity Overview',
-    statusChartTitle: 'Audit Status',
-    summary: {
-      totalRecords: 0,
-      activeData: 0,
-      thisMonth: 0,
-      attention: 0,
-    },
-    labels: [],
-    mainData: [],
-    statusLabels: ['Success', 'Failed'],
-    statusData: [0, 0],
-    headers: [
-      'ID',
-      'Timestamp',
-      'Role Type',
-      'Name',
-      'Action Type',
-      'Module Section',
-      'IP Address',
-      'Status',
-    ],
-    rows: [],
-  },
+  clinicDentist: { title: 'Clinic and Dentist Performance Reports', mainChartTitle: 'Completed Appointments by Dentist', statusChartTitle: 'Dentist Rating Distribution', labels: [], mainData: [], statusLabels: ['1 Star', '2 Stars', '3 Stars', '4 Stars', '5 Stars'], statusData: [0, 0, 0, 0, 0], headers: ['ID', 'Dentist Name', 'Total Patients', 'Treatments Done', 'Rating', 'Date'], rows: [] },
+  satisfaction: { title: 'Patient Satisfaction Ratings and Feedback Reports', mainChartTitle: 'Average Rating by Dentist', statusChartTitle: 'Rating Distribution', labels: [], mainData: [], statusLabels: ['1 Star', '2 Stars', '3 Stars', '4 Stars', '5 Stars'], statusData: [0, 0, 0, 0, 0], headers: ['ID', 'Patient Name', 'Rating', 'Feedback', 'Dentist', 'Date'], rows: [] },
+  revenue: { title: 'Revenue, Income, and Expense Reports', mainChartTitle: 'Revenue and Expense Overview', statusChartTitle: 'Financial Status', summary: { totalRecords: 0, activeData: 0, thisMonth: 0, attention: 0 }, labels: [], mainData: [], statusLabels: ['Income', 'Expense', 'Net'], statusData: [0, 0, 0], headers: ['ID', 'Date', 'Description', 'Income', 'Expense', 'Net Amount', 'Status'], rows: [] },
+  visits: { title: 'Patient Visit Reports', mainChartTitle: 'Patient Visits by Month', statusChartTitle: 'Appointment Status', labels: [], mainData: [], statusLabels: [], statusData: [], headers: ['ID', 'Patient Name', 'Branch Location', 'Dentist', 'Visit Date', 'Purpose', 'Status'], rows: [] },
+  treatments: { title: 'Patient Treatment Reports', mainChartTitle: 'Patient Treatments by Month', statusChartTitle: 'Treatment Types', labels: [], mainData: [], statusLabels: [], statusData: [], headers: ['ID', 'Patient Name', 'Branch Location', 'Treatment', 'Tooth', 'Dentist', 'Treatment Date', 'Notes', 'Status'], rows: [] },
+  inventory: { title: 'Inventory Reports', mainChartTitle: 'Available Quantity by Item Type', statusChartTitle: 'Inventory Status', labels: [], mainData: [], statusLabels: ['Available', 'Low Stock', 'Out of Stock'], statusData: [0, 0, 0], headers: ['ID', 'Item Name', 'Branch Location', 'Item Type', 'Category', 'Quantity', 'Unit', 'Status'], rows: [] },
+  stockAvailability: { title: 'Stock Items Availability Reports', mainChartTitle: 'Available Quantity by Item Type', statusChartTitle: 'Stock Status', labels: [], mainData: [], statusLabels: ['Available', 'Low Stock', 'Out of Stock'], statusData: [0, 0, 0], headers: ['ID', 'Item Name', 'Branch Location', 'Item Type', 'Category', 'Quantity', 'Unit', 'Status'], rows: [] },
+  consumption: { title: 'Monthly and Quarterly Consumption Reports', mainChartTitle: 'Consumed Quantity by Month', statusChartTitle: 'Consumption Status', labels: [], mainData: [], statusLabels: ['Normal', 'High'], statusData: [0, 0], headers: ['ID', 'Item Name', 'Branch Location', 'Category', 'Month', 'Quarter', 'Consumed Quantity', 'Status'], rows: [] },
+  audit: { title: 'Audit Trails and Activity Logs Reports', mainChartTitle: 'Audit Activity Overview', statusChartTitle: 'Audit Status', summary: { totalRecords: 0, activeData: 0, thisMonth: 0, attention: 0 }, labels: [], mainData: [], statusLabels: ['Success', 'Failed'], statusData: [0, 0], headers: ['ID', 'Timestamp', 'Role Type', 'Name', 'Action Type', 'Module Section', 'IP Address', 'Status'], rows: [] },
 };
 
-
-;
 function formatNumber(value) {
   return Number(value || 0).toLocaleString('en-PH');
 }
@@ -270,23 +89,13 @@ function getReportInterpretation(report, metrics = {}) {
   const firstHeader = headers[0] || "records";
   const lastHeader = headers[headers.length - 1] || "status";
 
-  const tableScope =
-    headers.length > 0
-      ? `${headers.slice(0, 4).join(", ")}${
-          headers.length > 4 ? ", and more details" : ""
-        }`
-      : "report details";
+  const tableScope = headers.length > 0 ? `${headers.slice(0, 4).join(", ")}${headers.length > 4 ? ", and more details" : ""}` : "report details";
 
   const isFinancialReport = metrics.isRevenueReport === true;
   const title = (report?.title || "").toLowerCase();
 
   if (isFinancialReport) {
-    const netStatus =
-      metrics.netRevenue > 0
-        ? "positive"
-        : metrics.netRevenue < 0
-        ? "negative"
-        : "break-even";
+    const netStatus = metrics.netRevenue > 0 ? "positive" : metrics.netRevenue < 0 ? "negative" : "break-even";
 
     return {
       overview: `${report.title} contains ${totalRows} financial record(s) for the selected reporting period.`,
@@ -624,9 +433,7 @@ function transformAuditLogsToReport(data) {
     log.user_role ? log.user_role.charAt(0).toUpperCase() + log.user_role.slice(1) : 'Unknown',
     log.user_name || 'Unknown',
     AUDIT_ACTION_LABEL_MAP[log.action] || log.action,
-    AUDIT_MODULE_MAP[log.action] || 'System',
-    'N/A',
-    'Success',
+    AUDIT_MODULE_MAP[log.action] || 'System', 'N/A', 'Success',
   ]);
 
   const moduleCounts = {};
@@ -657,23 +464,41 @@ function transformAuditLogsToReport(data) {
   };
 }
 
+async function loadImageAsDataUrl(source) {
+  if (!source) return null;
+  if (String(source).startsWith('data:image/')) return source;
+
+  return new Promise((resolve) => {
+    const image = new Image();
+    image.crossOrigin = 'anonymous';
+    image.onload = () => {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+        const context = canvas.getContext('2d');
+        context.drawImage(image, 0, 0);
+        resolve(canvas.toDataURL('image/png'));
+      } catch {
+        resolve(null);
+      }
+    };
+    image.onerror = () => resolve(null);
+    image.src = source;
+  });
+}
+
 export default function AdminReports() {
   const { user } = useAuth();
   const [searchParams] = useSearchParams();
-  const initialReportType = reportOptions.some(
-    (option) => option.value === searchParams.get('reportType')
-  )
-    ? searchParams.get('reportType')
-    : 'clinicDentist';
+  const initialReportType = reportOptions.some((option) => option.value === searchParams.get('reportType')) ? searchParams.get('reportType') : 'clinicDentist';
   const adminName = user?.name || 'Admin';
 
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [showExportModal, setShowExportModal] = useState(false);
   const [exportModalMessage, setExportModalMessage] = useState('');
 
-  const [screenWidth, setScreenWidth] = useState(
-    typeof window !== 'undefined' ? window.innerWidth : 1200
-  );
+  const [screenWidth, setScreenWidth] = useState(typeof window !== 'undefined' ? window.innerWidth : 1200);
 
   const [reportType, setReportType] = useState(initialReportType);
   const [appliedReportType, setAppliedReportType] = useState(initialReportType);
@@ -684,11 +509,11 @@ export default function AdminReports() {
   const [appliedToDate, setAppliedToDate] = useState('');
   const [appliedBranchFilter, setAppliedBranchFilter] = useState('');
   const [searchValue, setSearchValue] = useState('');
+  const [columnFilters, setColumnFilters] = useState({});
   const [currentPage, setCurrentPage] = useState(1);
   const [liveReports, setLiveReports] = useState({});
   const [reportLoading, setReportLoading] = useState(false);
   const [reportError, setReportError] = useState('');
-  const [filterClicked, setFilterClicked] = useState(false);
   const [branchOptions, setBranchOptions] = useState([]);
 
   const rowsPerPage = 10;
@@ -703,26 +528,17 @@ export default function AdminReports() {
     isSmallScreen,
   });
 
-  const currentReport =
-    liveReports[appliedReportType] ||
-    reportData[appliedReportType] ||
-    reportData.clinicDentist;
+  const currentReport = liveReports[appliedReportType] || reportData[appliedReportType] || reportData.clinicDentist;
   const isRevenueReport = appliedReportType === 'revenue';
   const isClinicDentistReport = appliedReportType === 'clinicDentist';
   const isSatisfactionReport = appliedReportType === 'satisfaction';
   const isPatientVisitReport = appliedReportType === 'visits';
   const isPatientTreatmentReport = appliedReportType === 'treatments';
+  const isInventoryReport = appliedReportType === 'inventory';
   const isStockAvailabilityReport = appliedReportType === 'stockAvailability';
   const isConsumptionReport = appliedReportType === 'consumption';
-  const reportUsesBranchFilter =
-    reportType === 'clinicDentist' || reportType === 'satisfaction';
-  const showReportSummary =
-    !isClinicDentistReport &&
-    !isSatisfactionReport &&
-    !isPatientVisitReport &&
-    !isPatientTreatmentReport &&
-    !isStockAvailabilityReport &&
-    !isConsumptionReport;
+  const reportUsesBranchFilter = reportType === 'clinicDentist' || reportType === 'satisfaction';
+  const showReportSummary = !isClinicDentistReport && !isSatisfactionReport && !isPatientVisitReport && !isPatientTreatmentReport && !isInventoryReport && !isStockAvailabilityReport && !isConsumptionReport;
 
   const revenueRows = useMemo(() => {
     if (!isRevenueReport) return [];
@@ -742,12 +558,7 @@ export default function AdminReports() {
   const totalExpense = revenueRows.reduce((sum, row) => sum + row.expense, 0);
   const netRevenue = totalIncome - totalExpense;
   const currentInterpretation = useMemo(() => {
-    return getReportInterpretation(currentReport, {
-      isRevenueReport,
-      totalIncome,
-      totalExpense,
-      netRevenue,
-    });
+    return getReportInterpretation(currentReport, { isRevenueReport, totalIncome, totalExpense, netRevenue });
   }, [currentReport, isRevenueReport, totalIncome, totalExpense, netRevenue]);
 
 
@@ -806,8 +617,18 @@ export default function AdminReports() {
 
   useEffect(() => {
     setSearchValue('');
+    setColumnFilters({});
     setCurrentPage(1);
   }, [appliedReportType]);
+
+  useEffect(() => {
+    const supportsBranch = reportType === 'clinicDentist' || reportType === 'satisfaction';
+    setAppliedReportType(reportType || 'clinicDentist');
+    setAppliedFromDate(fromDate || '');
+    setAppliedToDate(toDate || '');
+    setAppliedBranchFilter(supportsBranch ? branchFilter : '');
+    setCurrentPage(1);
+  }, [reportType, fromDate, toDate, branchFilter]);
 
   useEffect(() => {
     async function loadLiveReport() {
@@ -818,11 +639,7 @@ export default function AdminReports() {
         const params = {
           from: appliedFromDate || undefined,
           to: appliedToDate || undefined,
-          branch_id:
-            appliedReportType === 'clinicDentist' ||
-            appliedReportType === 'satisfaction'
-              ? appliedBranchFilter || undefined
-              : undefined,
+          branch_id: appliedReportType === 'clinicDentist' || appliedReportType === 'satisfaction' ? appliedBranchFilter || undefined : undefined,
         };
 
         const reportLoaders = {
@@ -831,12 +648,14 @@ export default function AdminReports() {
           revenue: getRevenueReport,
           visits: getPatientVisitReport,
           treatments: getPatientTreatmentReport,
+          inventory: getStockAvailabilityReport,
           stockAvailability: getStockAvailabilityReport,
           consumption: getConsumptionReport,
           audit: (p) => listAuditLogs({ from: p.from, to: p.to }).then(transformAuditLogsToReport),
         };
 
-        const data = await reportLoaders[appliedReportType](params);
+        const loadedData = await reportLoaders[appliedReportType](params);
+        const data = appliedReportType === 'inventory' ? { ...loadedData, title: 'Inventory Reports', mainChartTitle: 'Available Quantity by Item Type', statusChartTitle: 'Inventory Status' } : loadedData;
 
         setLiveReports((prev) => ({
           ...prev,
@@ -852,16 +671,7 @@ export default function AdminReports() {
       }
     }
 
-    if (
-      appliedReportType === 'clinicDentist' ||
-      appliedReportType === 'satisfaction' ||
-      appliedReportType === 'revenue' ||
-      appliedReportType === 'visits' ||
-      appliedReportType === 'treatments' ||
-      appliedReportType === 'stockAvailability' ||
-      appliedReportType === 'consumption' ||
-      appliedReportType === 'audit'
-    ) {
+    if (['clinicDentist', 'satisfaction', 'revenue', 'visits', 'treatments', 'inventory', 'stockAvailability', 'consumption', 'audit'].includes(appliedReportType)) {
       loadLiveReport();
     }
   }, [appliedReportType, appliedFromDate, appliedToDate, appliedBranchFilter]);
@@ -891,26 +701,20 @@ export default function AdminReports() {
 
     const search = searchValue.toLowerCase().trim();
 
-    return currentReport.rows.filter((row) => {
+    return (currentReport.rows || []).filter((row) => {
       const rowText = row.join(' ').toLowerCase();
 
-      const rowDate = row.find((cell) =>
-        /^\d{4}-\d{2}-\d{2}/.test(String(cell))
-      );
+      const rowDate = row.find((cell) => /^\d{4}-\d{2}-\d{2}/.test(String(cell)));
 
       const matchesSearch = rowText.includes(search);
+      const matchesFromDate = !appliedFromDate || !rowDate || String(rowDate).substring(0, 10) >= appliedFromDate;
+      const matchesToDate = !appliedToDate || !rowDate || String(rowDate).substring(0, 10) <= appliedToDate;
+      const matchesColumnFilters = (currentReport.headers || []).every((header, index) => {
+        const selectedValue = columnFilters[index] || '';
+        return !selectedValue || String(row[index] ?? '') === selectedValue;
+      });
 
-      const matchesFromDate =
-        !appliedFromDate ||
-        !rowDate ||
-        String(rowDate).substring(0, 10) >= appliedFromDate;
-
-      const matchesToDate =
-        !appliedToDate ||
-        !rowDate ||
-        String(rowDate).substring(0, 10) <= appliedToDate;
-
-      return matchesSearch && matchesFromDate && matchesToDate;
+      return matchesSearch && matchesFromDate && matchesToDate && matchesColumnFilters;
     });
   }, [
     currentReport,
@@ -918,7 +722,18 @@ export default function AdminReports() {
     appliedFromDate,
     appliedToDate,
     isRevenueReport,
+    columnFilters,
   ]);
+
+  const filteredRevenueRows = useMemo(() => {
+    if (!isRevenueReport) return [];
+    const search = searchValue.toLowerCase().trim();
+    return revenueRows.filter((row) => {
+      const rowText = [row.id, row.period, row.description, row.income, row.expense, row.revenue, row.status].join(' ').toLowerCase();
+      const rowDate = String(row.period || '').substring(0, 10);
+      return rowText.includes(search) && (!appliedFromDate || !/^\\d{4}-\\d{2}-\\d{2}$/.test(rowDate) || rowDate >= appliedFromDate) && (!appliedToDate || !/^\\d{4}-\\d{2}-\\d{2}$/.test(rowDate) || rowDate <= appliedToDate);
+    });
+  }, [isRevenueReport, revenueRows, searchValue, appliedFromDate, appliedToDate]);
 
   const totalPages = Math.ceil(filteredRows.length / rowsPerPage);
 
@@ -933,7 +748,7 @@ export default function AdminReports() {
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchValue, appliedFromDate, appliedToDate]);
+  }, [searchValue, appliedFromDate, appliedToDate, columnFilters]);
 
   const mainChartData = useMemo(() => {
     return {
@@ -1084,23 +899,6 @@ export default function AdminReports() {
     }
   }
 
-  function applyFilter() {
-    setFilterClicked(true);
-    window.setTimeout(() => {
-      setFilterClicked(false);
-    }, 180);
-
-    const selectedReportType = reportType || 'clinicDentist';
-    const supportsBranch =
-      selectedReportType === 'clinicDentist' ||
-      selectedReportType === 'satisfaction';
-
-    setAppliedReportType(selectedReportType);
-    setAppliedFromDate(fromDate || '');
-    setAppliedToDate(toDate || '');
-    setAppliedBranchFilter(supportsBranch ? branchFilter : '');
-    setCurrentPage(1);
-  }
 
   function handleReportTypeChange(value) {
     const nextType = String(value || 'clinicDentist');
@@ -1194,12 +992,7 @@ function getStatusStyle(value) {
     "out of stock": styles.statusGray,
   };
 
-  return stylesMap[status]
-    ? {
-        ...styles.statusBadge,
-        ...stylesMap[status],
-      }
-    : null;
+  return stylesMap[status] ? { ...styles.statusBadge, ...stylesMap[status] } : null;
 }
 
   function createFileName(title, extension) {
@@ -1213,16 +1006,6 @@ function getStatusStyle(value) {
     );
   }
 
-  function downloadFile(content, fileName, fileType) {
-    const blob = new Blob([content], { type: fileType });
-    const link = document.createElement('a');
-
-    link.href = URL.createObjectURL(blob);
-    link.download = fileName;
-    link.click();
-
-    URL.revokeObjectURL(link.href);
-  }
 
   function showNoExportDataModal(message) {
     setExportModalMessage(message);
@@ -1236,43 +1019,22 @@ function getStatusStyle(value) {
   }
 
   function getReportTitle() {
-    return isRevenueReport
-      ? 'Revenue, Income, and Expense Reports'
-      : currentReport.title;
+    return isRevenueReport ? 'Revenue, Income, and Expense Reports' : currentReport.title;
   }
 
-  function getTableExportRows() {
-    if (isRevenueReport) {
-      return revenueRows.map((row) => [
-        row.period,
-        formatPeso(row.income),
-        formatPeso(row.expense),
-        formatPeso(row.revenue),
-      ]);
-    }
-
-    return filteredRows || [];
-  }
 
   function getReportExportRows() {
     if (isRevenueReport) {
+      if (filteredRevenueRows.length === 0) return [];
+      const exportIncome = filteredRevenueRows.reduce((sum, row) => sum + row.income, 0);
+      const exportExpense = filteredRevenueRows.reduce((sum, row) => sum + row.expense, 0);
       return [
-        ...revenueRows.map((row) => [
-          row.period,
-          formatPeso(row.income),
-          formatPeso(row.expense),
-          formatPeso(row.revenue),
-        ]),
-        [
-          'Total',
-          formatPeso(totalIncome),
-          formatPeso(totalExpense),
-          formatPeso(netRevenue),
-        ],
+        ...filteredRevenueRows.map((row) => [row.period, formatPeso(row.income), formatPeso(row.expense), formatPeso(row.revenue)]),
+        ['Total', formatPeso(exportIncome), formatPeso(exportExpense), formatPeso(exportIncome - exportExpense)],
       ];
     }
 
-    return currentReport.rows || [];
+    return filteredRows || [];
   }
 
   function getExportHeaders() {
@@ -1283,161 +1045,80 @@ function getStatusStyle(value) {
     return currentReport.headers || [];
   }
 
-  function formatCSVValue(value) {
-    const stringValue = value === null || value === undefined ? '' : String(value);
-    return `"${stringValue.replace(/"/g, '""')}"`;
-  }
-
-  function exportToCSV() {
-    const tableRows = getTableExportRows();
-
-    if (tableRows.length === 0) {
-      showNoExportDataModal('No table records available to export.');
-      return;
-    }
-
-    const csv = [];
-
-    csv.push([getReportTitle()]);
-    csv.push(['Smile Empress Dental Hub']);
-    csv.push(['Generated Report', new Date().toLocaleString('en-PH')]);
-    csv.push(['Date Range', `${appliedFromDate || 'All'} to ${appliedToDate || 'All'}`]);
-    csv.push([]);
-    csv.push(getExportHeaders());
-
-    tableRows.forEach((row) => {
-      csv.push(row);
-    });
-
-    if (isRevenueReport) {
-      csv.push([
-        'Total',
-        formatPeso(totalIncome),
-        formatPeso(totalExpense),
-        formatPeso(netRevenue),
-      ]);
-    }
-
-    const csvContent =
-      '\uFEFF' + csv.map((row) => row.map(formatCSVValue).join(',')).join('\n');
-
-    downloadFile(
-      csvContent,
-      createFileName(getReportTitle(), 'csv'),
-      'text/csv;charset=utf-8;'
-    );
-  }
 
   async function exportToPDF() {
     const pdfRows = getReportExportRows();
 
     if (pdfRows.length === 0) {
-      showNoExportDataModal('No report data available to export.');
+      showNoExportDataModal('No report data available for the selected filters.');
       return;
     }
 
     const { jsPDF, autoTable } = await loadPdfTools();
     const doc = new jsPDF('landscape', 'mm', 'a4');
     const pageWidth = doc.internal.pageSize.getWidth();
-    const pageHeight = doc.internal.pageSize.getHeight();
-    const generatedText = `Generated: ${new Date().toLocaleString('en-PH')}`;
-    const rangeText = `Date Range: ${appliedFromDate || 'All'} to ${appliedToDate || 'All'}`;
+    const now = new Date();
+    const dateTimeText = now.toLocaleString('en-PH', { dateStyle: 'long', timeStyle: 'medium' });
     const title = getReportTitle();
+    const branchName = branchOptions.find((branch) => String(branch.id) === String(appliedBranchFilter));
+    const filterLines = [
+      `Report: ${title}`,
+      `Date Range: ${appliedFromDate || 'All'} to ${appliedToDate || 'All'}`,
+      ...(appliedBranchFilter ? [`Branch: ${branchName ? getBranchCity(branchName) : appliedBranchFilter}`] : []),
+      ...(searchValue.trim() ? [`Search: ${searchValue.trim()}`] : []),
+    ];
 
-    drawPdfHeader(doc, title, pageWidth, generatedText, rangeText);
+    doc.setFillColor(255, 255, 255);
+    doc.rect(0, 0, pageWidth, 210, 'F');
 
-    const interpretation = currentInterpretation;
-    const leftX = 10;
-    const midX = 148;
-    const rightX = 214;
-
-    if (isRevenueReport) {
-      drawPdfInfoBox(
-        doc,
-        'Financial Summary',
-        [
-          `Total Income: ${formatPeso(totalIncome)}`,
-          `Total Expenses: ${formatPeso(totalExpense)}`,
-          `Net Revenue: ${formatPeso(netRevenue)}`,
-        ],
-        leftX,
-        54,
-        130
-      );
-
-      drawPdfBarChart(
-        doc,
-        'Income, Expenses, and Revenue Graph',
-        revenueRows.map((row) => row.period),
-        revenueRows.map((row) => row.revenue),
-        midX,
-        54,
-        138,
-        70
-      );
-
-      drawPdfDoughnutChart(
-        doc,
-        'Financial Composition',
-        ['Income', 'Expenses', 'Net Revenue'],
-        [totalIncome, totalExpense, Math.max(netRevenue, 0)],
-        leftX,
-        96,
-        130,
-        54
-      );
-    } else {
-      drawPdfBarChart(
-        doc,
-        currentReport.mainChartTitle || 'Report Graph',
-        currentReport.labels || [],
-        currentReport.mainData || [],
-        leftX,
-        54,
-        130,
-        70
-      );
-
-      drawPdfDoughnutChart(
-        doc,
-        currentReport.statusChartTitle || 'Status Chart',
-        currentReport.statusLabels || [],
-        currentReport.statusData || [],
-        midX,
-        54,
-        62,
-        70
-      );
-
-      drawPdfInfoBox(
-        doc,
-        'Report Details',
-        [
-          `Total Table Records: ${(currentReport.rows || []).length}`,
-          `Graph Type: Bar graph`,
-          `Pie Chart Type: Doughnut chart`,
-        ],
-        rightX,
-        54,
-        72
-      );
+    const logoSource = localStorage.getItem('clinic_logo_path') || clinicLogo;
+    const logoData = await loadImageAsDataUrl(logoSource);
+    if (logoData) {
+      try {
+        doc.addImage(logoData, 'PNG', 12, 9, 22, 22, undefined, 'FAST');
+      } catch (error) {
+        console.warn('Clinic logo could not be added to the PDF.', error);
+      }
     }
 
-    drawPdfInterpretation(doc, interpretation, leftX, 154, pageWidth - 20);
+    doc.setTextColor(35, 35, 35);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(16);
+    doc.text('Smile Empress Dental Hub', 40, 17);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    doc.text(`Exported by: ${adminName}`, 40, 24);
+    doc.text(`Date and Time: ${dateTimeText}`, 40, 30);
+
+    doc.setDrawColor(212, 175, 55);
+    doc.setLineWidth(0.7);
+    doc.line(12, 38, pageWidth - 12, 38);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(139, 101, 8);
+    doc.setFontSize(10);
+    doc.text('Applied Filters', 12, 46);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    let filterY = 52;
+    filterLines.forEach((line) => {
+      doc.text(line, 12, filterY);
+      filterY += 5;
+    });
 
     autoTable(doc, {
       head: [getExportHeaders()],
       body: pdfRows,
-      startY: 202,
+      startY: filterY + 3,
       theme: 'grid',
-      margin: { left: 10, right: 10 },
+      margin: { left: 12, right: 12, bottom: 12 },
       styles: {
         font: 'helvetica',
         fontSize: 7.5,
         cellPadding: 2.8,
-        textColor: [15, 23, 42],
+        textColor: [35, 35, 35],
         fillColor: [255, 255, 255],
-        lineColor: [229, 231, 235],
+        lineColor: [230, 210, 150],
         lineWidth: 0.25,
         overflow: 'linebreak',
       },
@@ -1447,20 +1128,8 @@ function getStatusStyle(value) {
         fontStyle: 'bold',
         halign: 'center',
       },
-      alternateRowStyles: {
-        fillColor: [255, 253, 242],
-      },
-      didDrawPage() {
-        drawPdfFooter(doc, pageWidth, pageHeight);
-      },
+      alternateRowStyles: { fillColor: [255, 253, 242] },
     });
-
-    const totalPages = doc.internal.getNumberOfPages();
-
-    for (let page = 1; page <= totalPages; page += 1) {
-      doc.setPage(page);
-      drawPdfFooter(doc, pageWidth, pageHeight);
-    }
 
     doc.save(createFileName(title, 'pdf'));
   }
@@ -1477,58 +1146,43 @@ function getStatusStyle(value) {
             <i className="fi fi-rr-chart-histogram" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Dashboard</span>
           </Link>
-
+          
           <Link to="/adminPatients" style={styles.menuItem}>
-            <i
-              className="fi fi-rr-clipboard-user"
-              style={styles.menuItemIcon}
-            ></i>
+            <i className="fi fi-rr-clipboard-user" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Patient Records</span>
           </Link>
-
+          
           <Link to="/adminEmployees" style={styles.menuItem}>
-            <i
-              className="fi fi-rr-stethoscope"
-              style={styles.menuItemIcon}
-            ></i>
+            <i className="fi fi-rr-stethoscope" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Clinic Employee</span>
           </Link>
-
+          
           <Link to="/adminInventory" style={styles.menuItem}>
             <i className="fi fi-rr-boxes" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Inventory</span>
           </Link>
-
+          
           <Link to="/adminTransactions" style={styles.menuItem}>
             <i className="fi fi-rr-file-invoice-dollar" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Transactions</span>
           </Link>
-
+          
           <Link to="/adminLogs" style={styles.menuItem}>
-            <i
-              className="fi fi-rr-clipboard-list"
-              style={styles.menuItemIcon}
-            ></i>
+            <i className="fi fi-rr-clipboard-list" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Audit Logs</span>
           </Link>
-
+          
           <Link to="/adminNotif" style={styles.menuItem}>
             <i className="fi fi-rr-bell" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Notifications</span>
             <NotificationUnreadBadge />
           </Link>
-
-          <Link
-            to="/adminReports"
-            style={{ ...styles.menuItem, ...styles.menuItemActive }}
-          >
-            <i
-              className="fi fi-rr-chart-line-up"
-              style={styles.menuItemIcon}
-            ></i>
+          
+          <Link to="/adminReports" style={{ ...styles.menuItem, ...styles.menuItemActive }}>
+            <i className="fi fi-rr-chart-line-up" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Reports</span>
           </Link>
-
+          
           <Link to="/adminSettings" style={styles.menuItem}>
             <i className="fi fi-rr-settings" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Settings</span>
@@ -1537,12 +1191,7 @@ function getStatusStyle(value) {
 
         <div style={styles.logoutSection}>
           <div style={styles.dropdownDivider}></div>
-
-          <button
-            type="button"
-            style={{ ...styles.menuItem, ...styles.logoutItem, width: '100%' }}
-            onClick={openLogoutModal}
-          >
+          <button type="button" style={{ ...styles.menuItem, ...styles.logoutItem, width: '100%' }} onClick={openLogoutModal}>
             <i className="fi fi-rr-sign-out-alt" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Logout</span>
           </button>
@@ -1560,38 +1209,21 @@ function getStatusStyle(value) {
           <section style={styles.heroSection}>
             <div style={styles.heroContent}>
               <span style={styles.heroBadge}>Reports and Records</span>
-
-              <h2 style={styles.heroTitle}>
-                Generate and manage clinic reports with real-time insights.
-              </h2>
-
-              <p style={styles.heroText}>
-                Track revenue, patient visits, treatments, inventory records,
-                and clinic activity in one organized dashboard.
-              </p>
+              <h2 style={styles.heroTitle}>Generate and manage clinic reports with real-time insights.</h2>
+              <p style={styles.heroText}>Track revenue, patient visits, treatments, inventory records, and clinic activity in one organized dashboard.</p>
             </div>
-
+            
             <div style={styles.heroIconBox}>
-              <i
-                className="fi fi-rr-chart-histogram"
-                style={styles.heroIcon}
-              ></i>
+              <i className="fi fi-rr-chart-histogram" style={styles.heroIcon}></i>
             </div>
           </section>
 
           <section style={styles.filterCard}>
             <div style={{ ...styles.filterGroup, ...styles.reportTypeGroup }}>
               <label style={styles.filterLabel}>Report Type</label>
-
-              <select
-                value={reportType}
-                onChange={(event) => handleReportTypeChange(event.target.value)}
-                style={styles.filterSelect}
-              >
+              <select value={reportType} onChange={(event) => handleReportTypeChange(event.target.value)} style={styles.filterSelect}>
                 {reportOptions.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
+                  <option key={option.value} value={option.value}>{option.label}</option>
                 ))}
               </select>
             </div>
@@ -1599,17 +1231,10 @@ function getStatusStyle(value) {
             {reportUsesBranchFilter && (
               <div style={styles.filterGroup}>
                 <label style={styles.filterLabel}>Branch</label>
-
-                <select
-                  value={branchFilter}
-                  onChange={(event) => setBranchFilter(event.target.value)}
-                  style={styles.filterSelect}
-                >
+                <select value={branchFilter} onChange={(event) => setBranchFilter(event.target.value)} style={styles.filterSelect}>
                   <option value="">All Branches</option>
                   {branchOptions.map((branch) => (
-                    <option key={branch.id} value={branch.id}>
-                      {getBranchCity(branch)}
-                    </option>
+                    <option key={branch.id} value={branch.id}>{getBranchCity(branch)}</option>
                   ))}
                 </select>
               </div>
@@ -1617,142 +1242,50 @@ function getStatusStyle(value) {
 
             <div style={styles.filterGroup}>
               <label style={styles.filterLabel}>From</label>
-
-              <input
-                type="date"
-                value={fromDate}
-                onChange={(event) => handleFromDateChange(event.target.value)}
-                style={styles.filterInput}
-              />
+              <input type="date" value={fromDate} onChange={(event) => handleFromDateChange(event.target.value)} style={styles.filterInput} />
             </div>
 
             <div style={styles.filterGroup}>
               <label style={styles.filterLabel}>To</label>
-
-              <input
-                type="date"
-                value={toDate}
-                min={fromDate || undefined}
-                onChange={(event) => handleToDateChange(event.target.value)}
-                style={styles.filterInput}
-              />
+              <input type="date" value={toDate} min={fromDate || undefined} onChange={(event) => handleToDateChange(event.target.value)} style={styles.filterInput} />
             </div>
 
             <div style={styles.filterActionGroup}>
-              <button
-                type="button"
-                onClick={applyFilter}
-                style={{
-                  ...styles.filterBtn,
-                  transform: filterClicked ? 'scale(0.97)' : 'scale(1)',
-                  opacity: filterClicked ? 0.82 : 1,
-                  transition: 'transform 120ms ease, opacity 120ms ease',
-                }}
-              >
-                Apply Filter
-              </button>
-
-              <button
-                type="button"
-                onClick={exportToPDF}
-                style={{ ...styles.exportBtn, ...styles.exportPdf }}
-              >
+              <button type="button" onClick={exportToPDF} style={{ ...styles.exportBtn, ...styles.exportPdf }}>
                 <i className="fi fi-rr-file-pdf"></i>
                 PDF
               </button>
             </div>
-          </section>
+            </section>
 
           <section style={styles.interpretationCard}>
             <div style={styles.interpretationHeader}>
               <div>
                 <h3 style={styles.interpretationTitle}>Report Interpretation</h3>
-                <p style={styles.interpretationSubtitle}>
-                  Summary of the report findings based on the charts and table data.
-                </p>
+                <p style={styles.interpretationSubtitle}>Summary of the report findings based on the charts and table data.</p>
               </div>
             </div>
 
             <div style={styles.interpretationGrid}>
-              <InterpretationItem
-                styles={styles}
-                title="Overview"
-                text={currentInterpretation.overview}
-              />
-              <InterpretationItem
-                styles={styles}
-                title="Graph"
-                text={currentInterpretation.graph}
-              />
-              <InterpretationItem
-                styles={styles}
-                title="Pie Chart"
-                text={currentInterpretation.pie}
-              />
-              <InterpretationItem
-                styles={styles}
-                title="Table"
-                text={currentInterpretation.table}
-              />
-              <InterpretationItem
-                styles={styles}
-                title="Insight"
-                text={currentInterpretation.insight}
-              />
-              <InterpretationItem
-                styles={styles}
-                title="Recommendation"
-                text={currentInterpretation.recommendation}
-              />
+              <InterpretationItem styles={styles} title="Overview" text={currentInterpretation.overview} />
+              <InterpretationItem styles={styles} title="Graph" text={currentInterpretation.graph} />
+              <InterpretationItem styles={styles} title="Pie Chart" text={currentInterpretation.pie} />
+              <InterpretationItem styles={styles} title="Table" text={currentInterpretation.table} />
+              <InterpretationItem styles={styles} title="Insight" text={currentInterpretation.insight} />
+              <InterpretationItem styles={styles} title="Recommendation" text={currentInterpretation.recommendation} />
             </div>
           </section>
 
           {isRevenueReport ? (
-            <RevenueReportSection
-              styles={styles}
-              revenueRows={revenueRows}
-              totalIncome={totalIncome}
-              totalExpense={totalExpense}
-              netRevenue={netRevenue}
-              revenueChartData={revenueChartData}
-              revenueChartOptions={revenueChartOptions}
-              exportToCSV={exportToCSV}
-            />
+            <RevenueReportSection styles={styles} revenueRows={filteredRevenueRows} totalIncome={totalIncome} totalExpense={totalExpense} netRevenue={netRevenue} revenueChartData={revenueChartData} revenueChartOptions={revenueChartOptions} searchValue={searchValue} setSearchValue={setSearchValue} />
           ) : (
             <>
               {showReportSummary && (
                 <section style={styles.summaryGrid}>
-                  <SummaryCard
-                    styles={styles}
-                    icon="fi fi-rr-document"
-                    colorStyle={styles.summaryIconBlue}
-                    label="Total Records"
-                    value={currentReport.summary.totalRecords}
-                  />
-
-                  <SummaryCard
-                    styles={styles}
-                    icon="fi fi-rr-check-circle"
-                    colorStyle={styles.summaryIconGreen}
-                    label="Active Data"
-                    value={currentReport.summary.activeData}
-                  />
-
-                  <SummaryCard
-                    styles={styles}
-                    icon="fi fi-rr-calendar"
-                    colorStyle={styles.summaryIconYellow}
-                    label="This Month"
-                    value={currentReport.summary.thisMonth}
-                  />
-
-                  <SummaryCard
-                    styles={styles}
-                    icon="fi fi-rr-exclamation"
-                    colorStyle={styles.summaryIconRed}
-                    label="Needs Attention"
-                    value={currentReport.summary.attention}
-                  />
+                  <SummaryCard styles={styles} icon="fi fi-rr-document" colorStyle={styles.summaryIconBlue} label="Total Records" value={currentReport.summary.totalRecords} />
+                  <SummaryCard styles={styles} icon="fi fi-rr-check-circle" colorStyle={styles.summaryIconGreen} label="Active Data" value={currentReport.summary.activeData} />
+                  <SummaryCard styles={styles} icon="fi fi-rr-calendar" colorStyle={styles.summaryIconYellow} label="This Month" value={currentReport.summary.thisMonth} />
+                  <SummaryCard styles={styles} icon="fi fi-rr-exclamation" colorStyle={styles.summaryIconRed} label="Needs Attention" value={currentReport.summary.attention} />
                 </section>
               )}
 
@@ -1760,12 +1293,8 @@ function getStatusStyle(value) {
                 <div style={{ ...styles.reportCard, ...styles.chartLarge }}>
                   <div style={styles.cardHeader}>
                     <div>
-                      <h3 style={styles.cardTitle}>
-                        {currentReport.mainChartTitle}
-                      </h3>
-                      <p style={styles.cardSubtitle}>
-                        Selected report chart overview.
-                      </p>
+                      <h3 style={styles.cardTitle}>{currentReport.mainChartTitle}</h3>
+                      <p style={styles.cardSubtitle}>Selected report chart overview.</p>
                     </div>
                   </div>
 
@@ -1777,23 +1306,13 @@ function getStatusStyle(value) {
                 <div style={styles.reportCard}>
                   <div style={styles.cardHeader}>
                     <div>
-                      <h3 style={styles.cardTitle}>
-                        {currentReport.statusChartTitle}
-                      </h3>
-                      <p style={styles.cardSubtitle}>
-                        {isClinicDentistReport || isSatisfactionReport
-                          ? 'Rating breakdown from 1 to 5 stars.'
-                          : 'Status breakdown.'}
-                      </p>
+                      <h3 style={styles.cardTitle}>{currentReport.statusChartTitle}</h3>
+                      <p style={styles.cardSubtitle}>{isClinicDentistReport || isSatisfactionReport ? 'Rating breakdown from 1 to 5 stars.' : 'Status breakdown.'}</p>
                     </div>
                   </div>
 
                   <div style={styles.smallChart}>
-                    <LazyChart
-                      type="doughnut"
-                      data={statusChartData}
-                      options={statusChartOptions}
-                    />
+                    <LazyChart type="doughnut" data={statusChartData} options={statusChartOptions} />
                   </div>
                 </div>
               </section>
@@ -1802,11 +1321,8 @@ function getStatusStyle(value) {
                 <div style={styles.tableHeader}>
                   <div>
                     <h3 style={styles.cardTitle}>{currentReport.title}</h3>
-                    <p style={styles.cardSubtitle}>
-                      {reportLoading
-                        ? 'Loading report records from the database...'
-                        : 'View, search, and export report records.'}
-                    </p>
+                    <p style={styles.cardSubtitle}>{reportLoading ? 'Loading report records from the database...' : 'View, search, and export report records.'}</p>
+
                     {reportError && (
                       <p style={{ ...styles.cardSubtitle, color: '#b91c1c' }}>
                         {reportError}
@@ -1814,29 +1330,9 @@ function getStatusStyle(value) {
                     )}
                   </div>
 
-                  <div style={styles.tableActions}>
-                    <div style={styles.tableSearch}>
-                      <i className="fi fi-rr-search" style={styles.searchIcon}></i>
-
-                      <input
-                        type="text"
-                        placeholder="Search records"
-                        value={searchValue}
-                        onChange={(event) => setSearchValue(event.target.value)}
-                        style={styles.searchInput}
-                      />
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={exportToCSV}
-                      style={{ ...styles.exportBtn, ...styles.exportCsv }}
-                    >
-                      <i className="fi fi-rr-file-csv"></i>
-                      CSV
-                    </button>
-
-                  </div>
+                  <button type="button" onClick={() => setColumnFilters({})} style={{ padding: '10px 16px', border: '1px solid #d4af37', borderRadius: 8, background: 'transparent', color: '#8b6508', fontSize: 13, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+                    Clear Filters
+                  </button>
                 </div>
 
                 <div style={styles.tableContainer}>
@@ -1849,15 +1345,25 @@ function getStatusStyle(value) {
                           </th>
                         ))}
                       </tr>
+                      <tr>
+                        {currentReport.headers.map((header, index) => {
+                          const filterOptions = [...new Set((currentReport.rows || []).map((row) => String(row[index] ?? '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+                          return (
+                            <th key={`filter-${header}`} style={{ ...styles.tableHead, background: '#fffdf2', padding: '7px 8px' }}>
+                              <select aria-label={`Filter by ${header}`} value={columnFilters[index] || ''} onChange={(event) => setColumnFilters((prev) => ({ ...prev, [index]: event.target.value }))} style={{ width: '100%', minWidth: 90, padding: '7px 8px', border: '1px solid #e6d296', borderRadius: 6, background: '#ffffff', color: '#475569', fontSize: 13 }}>
+                                <option value="">All {header}</option>
+                                {filterOptions.map((option) => <option key={option} value={option}>{option}</option>)}
+                              </select>
+                            </th>
+                          );
+                        })}
+                      </tr>
                     </thead>
 
                     <tbody>
                       {paginatedRows.length === 0 ? (
                         <tr>
-                          <td
-                            colSpan={currentReport.headers.length}
-                            style={styles.emptyRow}
-                          >
+                          <td colSpan={currentReport.headers.length} style={styles.emptyRow}>
                             No records found.
                           </td>
                         </tr>
@@ -1887,37 +1393,11 @@ function getStatusStyle(value) {
                   </table>
 
                   <div style={styles.pagination}>
-                    <button
-                      type="button"
-                      onClick={prevPage}
-                      disabled={currentPage === 1}
-                      style={{
-                        ...styles.pageBtn,
-                        ...styles.prevPageBtn,
-                        ...(currentPage === 1 ? styles.pageBtnDisabled : {}),
-                      }}
-                    >
-                      Previous
-                    </button>
+                    <button type="button" onClick={prevPage} disabled={currentPage === 1} style={{ ...styles.pageBtn, ...styles.prevPageBtn, ...(currentPage === 1 ? styles.pageBtnDisabled : {}) }}>Previous</button>
 
-                    <span style={styles.pageInfo}>
-                      {filteredRows.length === 0
-                        ? "Page 0 of 0"
-                        : `Page ${currentPage} of ${totalPages}`}
-                    </span>
+                    <span style={styles.pageInfo}>{filteredRows.length === 0 ? "Page 0 of 0" : `Page ${currentPage} of ${totalPages}`}</span>
 
-                    <button
-                      type="button"
-                      onClick={nextPage}
-                      disabled={currentPage >= totalPages}
-                      style={{
-                        ...styles.pageBtn,
-                        ...styles.nextPageBtn,
-                        ...(currentPage >= totalPages ? styles.pageBtnDisabled : {}),
-                      }}
-                    >
-                      Next
-                    </button>
+                    <button type="button" onClick={nextPage} disabled={currentPage >= totalPages} style={{ ...styles.pageBtn, ...styles.nextPageBtn, ...(currentPage >= totalPages ? styles.pageBtnDisabled : {}) }}>Next</button>
                   </div>
                 </div>
               </section>
@@ -1930,57 +1410,25 @@ function getStatusStyle(value) {
         <div style={styles.modal} onClick={handleModalOverlayClick}>
           <div style={styles.modalContent}>
             <div style={styles.modalIcon}>
-              <i
-                className="fi fi-rr-sign-out-alt"
-                style={styles.modalIconText}
-              ></i>
+              <i className="fi fi-rr-sign-out-alt" style={styles.modalIconText}></i>
             </div>
-
             <h2 style={styles.modalTitle}>Confirm Logout</h2>
             <p style={styles.modalText}>Are you sure you want to log out?</p>
-
             <div style={styles.modalActions}>
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.cancelBtn }}
-                onClick={closeLogoutModal}
-              >
-                Cancel
-              </button>
-
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.logoutBtn }}
-                onClick={handleLogout}
-              >
-                Logout
-              </button>
+              <button type="button" style={{ ...styles.modalButton, ...styles.cancelBtn }} onClick={closeLogoutModal}>Cancel</button>
+              <button type="button" style={{ ...styles.modalButton, ...styles.logoutBtn }} onClick={handleLogout}>Logout</button>
             </div>
           </div>
         </div>
       )}
 
       {showExportModal && (
-        <div
-          style={styles.exportModalOverlay}
-          onClick={handleExportModalOverlayClick}
-        >
+        <div style={styles.exportModalOverlay} onClick={handleExportModalOverlayClick}>
           <div style={styles.exportModalContent}>
             <h2 style={styles.exportModalTitle}>No Records Found</h2>
-
             <div style={styles.exportModalDivider}></div>
-
-            <p style={styles.exportModalText}>
-              {exportModalMessage || 'No records available to export.'}
-            </p>
-
-            <button
-              type="button"
-              style={styles.exportModalButton}
-              onClick={() => setShowExportModal(false)}
-            >
-              Okay
-            </button>
+            <p style={styles.exportModalText}>{exportModalMessage || 'No records available to export.'}</p>
+            <button type="button" style={styles.exportModalButton} onClick={() => setShowExportModal(false)}>Okay</button>
           </div>
         </div>
       )}
@@ -2005,48 +1453,25 @@ function RevenueReportSection({
   netRevenue,
   revenueChartData,
   revenueChartOptions,
-  exportToCSV,
+  searchValue,
+  setSearchValue,
 }) {
   return (
     <section style={styles.revenueContent}>
       <section style={styles.revenueLayout}>
         <div style={styles.revenueLeftContent}>
           <section style={styles.revenueSummaryGrid}>
-            <RevenueSummaryCard
-              styles={styles}
-              icon="fi fi-rr-money"
-              colorStyle={styles.summaryIconGreen}
-              title="Total Income"
-              value={formatPeso(totalIncome)}
-            />
-
-            <RevenueSummaryCard
-              styles={styles}
-              icon="fi fi-rr-receipt"
-              colorStyle={styles.summaryIconRed}
-              title="Total Expenses"
-              value={formatPeso(totalExpense)}
-            />
-
-            <RevenueSummaryCard
-              styles={styles}
-              icon="fi fi-rr-chart-histogram"
-              colorStyle={styles.summaryIconBlue}
-              title="Net Revenue"
-              value={formatPeso(netRevenue)}
-            />
+            <RevenueSummaryCard styles={styles} icon="fi fi-rr-money" colorStyle={styles.summaryIconGreen} title="Total Income" value={formatPeso(totalIncome)} />
+            <RevenueSummaryCard styles={styles} icon="fi fi-rr-receipt" colorStyle={styles.summaryIconRed} title="Total Expenses" value={formatPeso(totalExpense)} />
+            <RevenueSummaryCard styles={styles} icon="fi fi-rr-chart-histogram" colorStyle={styles.summaryIconBlue} title="Net Revenue" value={formatPeso(netRevenue)} />
           </section>
 
           <section style={styles.revenueMiddleGrid}>
             <div style={styles.reportCard}>
               <div style={styles.cardHeader}>
                 <div>
-                  <h3 style={styles.cardTitle}>
-                    Income, Expenses, and Revenue
-                  </h3>
-                  <p style={styles.cardSubtitle}>
-                    Compares paid appointment income and inventory expenses.
-                  </p>
+                  <h3 style={styles.cardTitle}>Income, Expenses, and Revenue</h3>
+                  <p style={styles.cardSubtitle}>Compares paid appointment income and inventory expenses.</p>
                 </div>
               </div>
 
@@ -2056,10 +1481,8 @@ function RevenueReportSection({
             </div>
 
             <div style={styles.reportCard}>
-              <h3 style={styles.revenueFormulaTitle}>
-                How Revenue is Calculated
-              </h3>
-
+              <h3 style={styles.revenueFormulaTitle}>How Revenue is Calculated</h3>
+              
               <div style={styles.revenueFormulaItem}>
                 <p style={styles.revenueFormulaText}>
                   <strong style={styles.revenueIncomeText}>Income =</strong>
@@ -2076,12 +1499,7 @@ function RevenueReportSection({
                 </p>
               </div>
 
-              <div
-                style={{
-                  ...styles.revenueFormulaItem,
-                  borderBottom: 'none',
-                }}
-              >
+              <div style={{ ...styles.revenueFormulaItem, borderBottom: 'none' }}>
                 <p style={styles.revenueFormulaText}>
                   <strong style={styles.revenueBlueText}>Revenue =</strong>
                   <br />
@@ -2095,21 +1513,13 @@ function RevenueReportSection({
             <div style={styles.tableHeader}>
               <div>
                 <h3 style={styles.cardTitle}>Period Summary</h3>
-                <p style={styles.cardSubtitle}>
-                  Simple breakdown of income, expenses, and net revenue.
-                </p>
+                <p style={styles.cardSubtitle}>Simple breakdown of income, expenses, and net revenue.</p>
+              </div>
+              <div style={styles.tableSearch}>
+                <i className="fi fi-rr-search" style={styles.searchIcon}></i>
+                <input type="text" placeholder="Search records" value={searchValue} onChange={(event) => setSearchValue(event.target.value)} style={styles.searchInput} />
               </div>
 
-              <div style={styles.tableActions}>
-                <button
-                  type="button"
-                  onClick={exportToCSV}
-                  style={{ ...styles.exportBtn, ...styles.exportCsv }}
-                >
-                  <i className="fi fi-rr-file"></i>
-                  CSV
-                </button>
-              </div>
             </div>
 
             <div style={styles.tableContainer}>
@@ -2122,75 +1532,25 @@ function RevenueReportSection({
                     <th style={styles.revenueTableHead}>Revenue</th>
                   </tr>
                 </thead>
-
                 <tbody>
                   {revenueRows.map((row) => (
                     <tr key={row.id}>
                       <td style={styles.revenueTableCell}>{row.period}</td>
-
-                      <td style={styles.revenueTableCell}>
-                        {formatPeso(row.income)}
-                      </td>
-
-                      <td style={styles.revenueTableCell}>
-                        {formatPeso(row.expense)}
-                      </td>
-
-                      <td
-                        style={{
-                          ...styles.revenueTableCell,
-                          ...styles.revenueCell,
-                        }}
-                      >
-                        {formatPeso(row.revenue)}
-                      </td>
+                      <td style={styles.revenueTableCell}>{formatPeso(row.income)}</td>
+                      <td style={styles.revenueTableCell}>{formatPeso(row.expense)}</td>
+                      <td style={{ ...styles.revenueTableCell, ...styles.revenueCell }}>{formatPeso(row.revenue)}</td>
                     </tr>
                   ))}
-
                   {revenueRows.length === 0 && (
                     <tr>
-                      <td colSpan={4} style={styles.emptyRow}>
-                        No revenue records found.
-                      </td>
+                      <td colSpan={4} style={styles.emptyRow}>No revenue records found.</td>
                     </tr>
                   )}
-
                   <tr>
-                    <td
-                      style={{
-                        ...styles.revenueTableCell,
-                        ...styles.revenueTotalCell,
-                      }}
-                    >
-                      Total
-                    </td>
-
-                    <td
-                      style={{
-                        ...styles.revenueTableCell,
-                        ...styles.revenueTotalIncomeCell,
-                      }}
-                    >
-                      {formatPeso(totalIncome)}
-                    </td>
-
-                    <td
-                      style={{
-                        ...styles.revenueTableCell,
-                        ...styles.revenueTotalExpenseCell,
-                      }}
-                    >
-                      {formatPeso(totalExpense)}
-                    </td>
-
-                    <td
-                      style={{
-                        ...styles.revenueTableCell,
-                        ...styles.revenueTotalRevenueCell,
-                      }}
-                    >
-                      {formatPeso(netRevenue)}
-                    </td>
+                    <td style={{ ...styles.revenueTableCell, ...styles.revenueTotalCell }}>Total</td>
+                    <td style={{ ...styles.revenueTableCell, ...styles.revenueTotalIncomeCell }}>{formatPeso(totalIncome)}</td>
+                    <td style={{ ...styles.revenueTableCell, ...styles.revenueTotalExpenseCell }}>{formatPeso(totalExpense)}</td>
+                    <td style={{ ...styles.revenueTableCell, ...styles.revenueTotalRevenueCell }}>{formatPeso(netRevenue)}</td>
                   </tr>
                 </tbody>
               </table>
