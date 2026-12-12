@@ -19,6 +19,48 @@ const logoUpload = multer({
   },
 });
 
+// Keep the audit-log format consistent with the other backend routes.
+async function logSystemSettingsAction(req, {
+  action,
+  description,
+  importantDetails = 'N/A',
+  extraDetails = {},
+  status = 'success',
+}) {
+  try {
+    const userId = req.user?.user_id || req.user?.id;
+
+    if (!userId) {
+      console.error('[system-settings-audit] Missing authenticated user ID. Audit record was skipped.');
+      return;
+    }
+
+    const deviceBrowser = String(req.headers['user-agent'] || '').slice(0, 120);
+    const branchId = req.user?.branch_id || req.user?.home_branch_id || null;
+
+    await pool.query(
+      `INSERT INTO audit_logs
+        (user_id, action, device_browser, log_status, branch_id, details)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [
+        userId,
+        String(action || 'system_settings_updated').slice(0, 100),
+        deviceBrowser || null,
+        status,
+        branchId,
+        JSON.stringify({
+          description,
+          importantDetails,
+          ...extraDetails,
+        }),
+      ]
+    );
+  } catch (error) {
+    // Audit logging must not undo a successful settings operation.
+    console.error('[system-settings-audit]', error);
+  }
+}
+
 async function ensureSystemSettingsTable() {
   if (settingsTableReady) return;
   await pool.query(`
@@ -106,6 +148,7 @@ router.put('/web-login-terms-and-conditions', authenticate, requireRole('admin')
   if (/^[0-9\s]+$/.test(content)) {
     return res.status(400).json({ message: 'Please enter valid policy content.' });
   }
+
   try {
     await ensureWebLoginTermsTable();
     await pool.query(
@@ -113,9 +156,27 @@ router.put('/web-login-terms-and-conditions', authenticate, requireRole('admin')
        ON DUPLICATE KEY UPDATE content = VALUES(content)`,
       [content]
     );
+
+    await logSystemSettingsAction(req, {
+      action: 'web_login_terms_updated',
+      description: 'Updated staff login Terms and Conditions',
+      importantDetails: 'Staff login Terms and Conditions updated',
+      extraDetails: {
+        setting: 'web_login_terms_and_conditions',
+        content_length: content.length,
+      },
+    });
+
     return res.json({ content });
   } catch (error) {
     console.error('Save web login terms error:', error);
+    await logSystemSettingsAction(req, {
+      action: 'web_login_terms_update_failed',
+      description: 'Failed to update staff login Terms and Conditions',
+      importantDetails: 'Staff login Terms and Conditions update failed',
+      status: 'failed',
+      extraDetails: { setting: 'web_login_terms_and_conditions' },
+    });
     return res.status(500).json({ message: 'Failed to save staff Terms and Conditions.' });
   }
 });
@@ -124,20 +185,59 @@ router.delete('/web-login-terms-and-conditions', authenticate, requireRole('admi
   try {
     await ensureWebLoginTermsTable();
     await pool.query('UPDATE web_login_terms_and_conditions SET content = ? WHERE id = 1', ['']);
+
+    await logSystemSettingsAction(req, {
+      action: 'web_login_terms_removed',
+      description: 'Removed staff login Terms and Conditions',
+      importantDetails: 'Staff login Terms and Conditions cleared',
+      extraDetails: { setting: 'web_login_terms_and_conditions' },
+    });
+
     return res.json({ content: '' });
   } catch (error) {
     console.error('Remove web login terms error:', error);
+    await logSystemSettingsAction(req, {
+      action: 'web_login_terms_remove_failed',
+      description: 'Failed to remove staff login Terms and Conditions',
+      importantDetails: 'Staff login Terms and Conditions removal failed',
+      status: 'failed',
+      extraDetails: { setting: 'web_login_terms_and_conditions' },
+    });
     return res.status(500).json({ message: 'Failed to remove staff Terms and Conditions.' });
   }
 });
 
 router.post('/clinic-logo/upload', authenticate, requireRole('admin'), logoUpload.single('logo'), async (req, res) => {
   if (!req.file) return res.status(400).json({ message: 'No clinic logo uploaded.' });
+
   try {
     const path = await uploadClinicLogo(req.file);
+
+    await logSystemSettingsAction(req, {
+      action: 'clinic_logo_uploaded',
+      description: 'Uploaded a new clinic logo',
+      importantDetails: 'Clinic logo uploaded to Cloudinary',
+      extraDetails: {
+        setting: CLINIC_LOGO_KEY,
+        file_name: String(req.file.originalname || '').slice(0, 255),
+        file_size: req.file.size,
+        logo_url: path,
+      },
+    });
+
     return res.json({ path, url: path });
   } catch (error) {
     console.error('Upload clinic logo error:', error);
+    await logSystemSettingsAction(req, {
+      action: 'clinic_logo_upload_failed',
+      description: 'Failed to upload a new clinic logo',
+      importantDetails: 'Clinic logo upload failed',
+      status: 'failed',
+      extraDetails: {
+        setting: CLINIC_LOGO_KEY,
+        file_name: String(req.file.originalname || '').slice(0, 255),
+      },
+    });
     return res.status(500).json({ message: error.message || 'Failed to upload clinic logo.' });
   }
 });
@@ -145,6 +245,7 @@ router.post('/clinic-logo/upload', authenticate, requireRole('admin'), logoUploa
 router.put('/clinic-logo', authenticate, requireRole('admin'), async (req, res) => {
   const path = String(req.body?.path || '').trim();
   if (path && !/^https:\/\//i.test(path)) return res.status(400).json({ message: 'A valid uploaded logo URL is required.' });
+
   try {
     await ensureSystemSettingsTable();
     await pool.query(
@@ -152,9 +253,27 @@ router.put('/clinic-logo', authenticate, requireRole('admin'), async (req, res) 
        ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)`,
       [CLINIC_LOGO_KEY, path]
     );
+
+    await logSystemSettingsAction(req, {
+      action: path ? 'clinic_logo_saved' : 'clinic_logo_removed',
+      description: path ? 'Saved the clinic logo setting' : 'Removed the clinic logo',
+      importantDetails: path ? 'Clinic logo setting updated' : 'Clinic logo setting cleared',
+      extraDetails: {
+        setting: CLINIC_LOGO_KEY,
+        logo_url: path || null,
+      },
+    });
+
     return res.json({ path, cleared: !path });
   } catch (error) {
     console.error('Save clinic logo error:', error);
+    await logSystemSettingsAction(req, {
+      action: 'clinic_logo_save_failed',
+      description: 'Failed to save the clinic logo setting',
+      importantDetails: 'Clinic logo setting update failed',
+      status: 'failed',
+      extraDetails: { setting: CLINIC_LOGO_KEY },
+    });
     return res.status(500).json({ message: 'Failed to save clinic logo.' });
   }
 });
