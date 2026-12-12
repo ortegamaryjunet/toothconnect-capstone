@@ -1,9 +1,8 @@
 const express = require('express');
 const pool = require('../config/db');
-const { authenticate, requireRole, requireBranchAccess } = require('../middleware/auth');
+const { authenticate, requireRole } = require('../middleware/auth');
 const {
   ensureServiceKitsBranchColumn,
-  getServiceKitAvailability,
   getServiceKitRecord,
   getServiceKitRows,
 } = require('../utils/serviceKitAvailability');
@@ -188,25 +187,63 @@ function buildInventoryChangeEntries(beforeRow, afterRow, fields) {
     .filter((change) => change.before !== change.after);
 }
 
+async function logInventoryAction(executor, req, {
+  action,
+  description,
+  importantDetails = 'N/A',
+  branchId = null,
+  extraDetails = {},
+}) {
+  const userId = req.user?.user_id || req.user?.id;
+  if (!userId) {
+    throw new Error('Cannot create audit log without an authenticated user ID.');
+  }
+
+  const deviceBrowser = String(req.headers['user-agent'] || '').slice(0, 120);
+
+  try {
+    await executor.query(
+      `INSERT INTO audit_logs
+        (user_id, action, device_browser, log_status, branch_id, details)
+       VALUES (?, ?, ?, 'success', ?, ?)`,
+      [
+        userId,
+        String(action).slice(0, 100),
+        deviceBrowser || null,
+        branchId,
+        JSON.stringify({
+          description,
+          importantDetails,
+          ...extraDetails,
+        }),
+      ]
+    );
+  } catch (error) {
+    // Keep the main inventory operation successful if audit logging fails.
+    console.error('[inventory-audit-log]', error);
+  }
+}
+
 async function logInventoryUpdate(executor, req, category, beforeRow, afterRow, fields) {
   const config = getInventoryConfig(category);
   const changes = buildInventoryChangeEntries(beforeRow, afterRow, fields);
   if (!changes.length || !config) return;
 
-  await executor.query(
-    `INSERT INTO audit_logs (user_id, action, branch_id, details)
-     VALUES (?, 'inventory_item_updated', ?, ?)`,
-    [
-      req.user.user_id,
-      afterRow.branch_id,
-      JSON.stringify({
-        category: category === 'supplies' ? 'supply' : category,
-        item_id: afterRow.id,
-        item_name: afterRow[config.nameColumn] || beforeRow?.[config.nameColumn] || null,
-        changes,
-      }),
-    ]
-  );
+  const categoryLabel = config.label;
+  const itemName = afterRow[config.nameColumn] || beforeRow?.[config.nameColumn] || 'Inventory item';
+
+  await logInventoryAction(executor, req, {
+    action: 'inventory_item_updated',
+    description: `Updated ${categoryLabel.toLowerCase()} details`,
+    importantDetails: `${itemName} (ID: ${afterRow.id})`,
+    branchId: afterRow.branch_id,
+    extraDetails: {
+      category: category === 'supplies' ? 'supply' : category,
+      item_id: afterRow.id,
+      item_name: itemName,
+      changes,
+    },
+  });
 }
 
 async function fetchInventoryAlertRow(executor, category, id) {
@@ -318,17 +355,22 @@ async function createInventoryStatusNotifications(executor, previousRow, nextRow
 }
 
 function validateBranchAccess(req, branchId) {
-  const userBranches = req.user.branches || [];
+  if (!req.user) return false;
   if (req.user.role === 'admin') return true;
-  return userBranches.includes(branchId);
+
+  const normalizedBranchId = Number.parseInt(branchId, 10);
+  if (!Number.isInteger(normalizedBranchId) || normalizedBranchId <= 0) return false;
+
+  const userBranches = Array.isArray(req.user.branches) ? req.user.branches : [];
+  return userBranches.some((value) => Number.parseInt(value, 10) === normalizedBranchId);
 }
 
 function inventoryBranchFilter(req, requestedBranchId) {
   const userBranches = req.user.branches || [];
 
   if (requestedBranchId) {
-    const branchId = parseInt(requestedBranchId, 10);
-    if (!branchId) {
+    const branchId = Number.parseInt(requestedBranchId, 10);
+    if (!Number.isInteger(branchId) || branchId <= 0) {
       const err = new Error('Invalid branch_id');
       err.statusCode = 400;
       throw err;
@@ -361,8 +403,8 @@ function usageHistoryBranchFilter(req, requestedBranchId) {
   const userBranches = req.user.branches || [];
 
   if (requestedBranchId) {
-    const branchId = parseInt(requestedBranchId, 10);
-    if (!branchId) {
+    const branchId = Number.parseInt(requestedBranchId, 10);
+    if (!Number.isInteger(branchId) || branchId <= 0) {
       const err = new Error('Invalid branch_id');
       err.statusCode = 400;
       throw err;
@@ -446,6 +488,20 @@ router.post('/supplies', requireRole('receptionist', 'admin'), async (req, res) 
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 10, CURRENT_DATE)`,
       [branch_id, supply_name, brand || null, supplier || null, category || null, unit, initialQuantity, maximumStockValue, normalizePrice(price_per_item)]
     );
+
+    await logInventoryAction(pool, req, {
+      action: 'inventory_item_added',
+      description: 'Added a new supply item',
+      importantDetails: `${supply_name} (ID: ${result.insertId})`,
+      branchId: branch_id,
+      extraDetails: {
+        category: 'supply',
+        item_id: result.insertId,
+        item_name: supply_name,
+        quantity: initialQuantity,
+      },
+    });
+
     res.status(201).json({ id: result.insertId, message: 'Supply added' });
   } catch (err) {
     console.error(err);
@@ -486,9 +542,9 @@ router.patch('/supplies/:id', requireRole('receptionist', 'admin'), async (req, 
         category = COALESCE(?, category),
         unit = COALESCE(?, unit),
         quantity = COALESCE(?, quantity),
-       price_per_item = COALESCE(?, price_per_item),
-       low_stock_threshold = COALESCE(?, low_stock_threshold),
-       maximum_stock = COALESCE(?, maximum_stock)
+        price_per_item = COALESCE(?, price_per_item),
+        low_stock_threshold = COALESCE(?, low_stock_threshold),
+        maximum_stock = COALESCE(?, maximum_stock)
        WHERE id = ?`,
       [
         optionalDbValue(supply_name),
@@ -503,6 +559,7 @@ router.patch('/supplies/:id', requireRole('receptionist', 'admin'), async (req, 
         id,
       ]
     );
+
     const afterRow = await fetchInventorySnapshot(pool, 'supply', id);
     await logInventoryUpdate(pool, req, 'supply', beforeRow, afterRow, [
       { label: 'Supply Name', column: 'supply_name' },
@@ -515,6 +572,7 @@ router.patch('/supplies/:id', requireRole('receptionist', 'admin'), async (req, 
       { label: 'Critical Stock Level', column: 'low_stock_threshold' },
       { label: 'Maximum Stock', column: 'maximum_stock' },
     ]);
+
     const updated = await fetchInventoryAlertRow(pool, 'supply', id);
     await createInventoryStatusNotifications(pool, existing, updated);
     res.json({ message: 'Supply updated' });
@@ -553,11 +611,19 @@ router.post('/supplies/:id/restock', requireRole('receptionist', 'admin'), async
     const updated = await fetchInventoryAlertRow(pool, 'supply', id);
     await createInventoryStatusNotifications(pool, existing, updated);
 
-    await pool.query(
-      `INSERT INTO audit_logs (user_id, action, details)
-      VALUES (?, 'inventory_restock', ?)`,
-      [req.user.user_id, JSON.stringify({ category: 'supply', supply_id: id, amount })]
-    );
+    await logInventoryAction(pool, req, {
+      action: 'inventory_restock',
+      description: 'Restocked a supply item',
+      importantDetails: `${existing.item_name} (ID: ${id}), added ${amount}`,
+      branchId: existing.branch_id,
+      extraDetails: {
+        category: 'supply',
+        supply_id: id,
+        item_name: existing.item_name,
+        amount,
+        new_quantity: updated.quantity,
+      },
+    });
 
     res.json({ message: 'Restocked', new_quantity: Number(existing.quantity || 0) + amount });
   } catch (err) {
@@ -569,8 +635,28 @@ router.post('/supplies/:id/restock', requireRole('receptionist', 'admin'), async
 router.delete('/supplies/:id', requireRole('admin'), async (req, res) => {
   const id = parseInt(req.params.id, 10);
   try {
+    const [rows] = await pool.query(
+      'SELECT id, branch_id, supply_name FROM supplies WHERE id = ? LIMIT 1',
+      [id]
+    );
+    if (!rows.length) return res.status(404).json({ message: 'Supply not found' });
+
+    const item = rows[0];
     const [result] = await pool.query('DELETE FROM supplies WHERE id = ?', [id]);
     if (result.affectedRows === 0) return res.status(404).json({ message: 'Supply not found' });
+
+    await logInventoryAction(pool, req, {
+      action: 'inventory_item_deleted',
+      description: 'Deleted a supply item',
+      importantDetails: `${item.supply_name} (ID: ${id})`,
+      branchId: item.branch_id,
+      extraDetails: {
+        category: 'supply',
+        item_id: id,
+        item_name: item.supply_name,
+      },
+    });
+
     res.json({ message: 'Supply deleted' });
   } catch (err) {
     console.error(err);
@@ -633,6 +719,20 @@ router.post('/medicines', requireRole('receptionist', 'admin'), async (req, res)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 10, CURRENT_DATE)`,
       [branch_id, medicine_name, generic_name || null, category || null, form || null, dosage || null, brand || null, supplier || null, unit, initialQuantity, maximumStockValue, normalizePrice(price_per_item)]
     );
+
+    await logInventoryAction(pool, req, {
+      action: 'inventory_item_added',
+      description: 'Added a new medicine item',
+      importantDetails: `${medicine_name} (ID: ${result.insertId})`,
+      branchId: branch_id,
+      extraDetails: {
+        category: 'medicine',
+        item_id: result.insertId,
+        item_name: medicine_name,
+        quantity: initialQuantity,
+      },
+    });
+
     res.status(201).json({ id: result.insertId, message: 'Medicine added' });
   } catch (err) {
     console.error(err);
@@ -676,9 +776,9 @@ router.patch('/medicines/:id', requireRole('receptionist', 'admin'), async (req,
         supplier = COALESCE(?, supplier),
         unit = COALESCE(?, unit),
         quantity = COALESCE(?, quantity),
-       price_per_item = COALESCE(?, price_per_item),
-       low_stock_threshold = COALESCE(?, low_stock_threshold),
-       maximum_stock = COALESCE(?, maximum_stock)
+        price_per_item = COALESCE(?, price_per_item),
+        low_stock_threshold = COALESCE(?, low_stock_threshold),
+        maximum_stock = COALESCE(?, maximum_stock)
        WHERE id = ?`,
       [
         optionalDbValue(medicine_name),
@@ -696,6 +796,7 @@ router.patch('/medicines/:id', requireRole('receptionist', 'admin'), async (req,
         id,
       ]
     );
+
     const afterRow = await fetchInventorySnapshot(pool, 'medicine', id);
     await logInventoryUpdate(pool, req, 'medicine', beforeRow, afterRow, [
       { label: 'Medicine Name', column: 'medicine_name' },
@@ -711,6 +812,7 @@ router.patch('/medicines/:id', requireRole('receptionist', 'admin'), async (req,
       { label: 'Critical Stock Level', column: 'low_stock_threshold' },
       { label: 'Maximum Stock', column: 'maximum_stock' },
     ]);
+
     const updated = await fetchInventoryAlertRow(pool, 'medicine', id);
     await createInventoryStatusNotifications(pool, existing, updated);
     res.json({ message: 'Medicine updated' });
@@ -749,11 +851,19 @@ router.post('/medicines/:id/restock', requireRole('receptionist', 'admin'), asyn
     const updated = await fetchInventoryAlertRow(pool, 'medicine', id);
     await createInventoryStatusNotifications(pool, existing, updated);
 
-    await pool.query(
-      `INSERT INTO audit_logs (user_id, action, details)
-      VALUES (?, 'inventory_restock', ?)`,
-      [req.user.user_id, JSON.stringify({ category: 'medicine', medicine_id: id, amount })]
-    );
+    await logInventoryAction(pool, req, {
+      action: 'inventory_restock',
+      description: 'Restocked a medicine item',
+      importantDetails: `${existing.item_name} (ID: ${id}), added ${amount}`,
+      branchId: existing.branch_id,
+      extraDetails: {
+        category: 'medicine',
+        medicine_id: id,
+        item_name: existing.item_name,
+        amount,
+        new_quantity: updated.quantity,
+      },
+    });
 
     res.json({ message: 'Restocked', new_quantity: Number(existing.quantity || 0) + amount });
   } catch (err) {
@@ -765,8 +875,28 @@ router.post('/medicines/:id/restock', requireRole('receptionist', 'admin'), asyn
 router.delete('/medicines/:id', requireRole('admin'), async (req, res) => {
   const id = parseInt(req.params.id, 10);
   try {
+    const [rows] = await pool.query(
+      'SELECT id, branch_id, medicine_name FROM medicines WHERE id = ? LIMIT 1',
+      [id]
+    );
+    if (!rows.length) return res.status(404).json({ message: 'Medicine not found' });
+
+    const item = rows[0];
     const [result] = await pool.query('DELETE FROM medicines WHERE id = ?', [id]);
     if (result.affectedRows === 0) return res.status(404).json({ message: 'Medicine not found' });
+
+    await logInventoryAction(pool, req, {
+      action: 'inventory_item_deleted',
+      description: 'Deleted a medicine item',
+      importantDetails: `${item.medicine_name} (ID: ${id})`,
+      branchId: item.branch_id,
+      extraDetails: {
+        category: 'medicine',
+        item_id: id,
+        item_name: item.medicine_name,
+      },
+    });
+
     res.json({ message: 'Medicine deleted' });
   } catch (err) {
     console.error(err);
@@ -849,6 +979,20 @@ router.post('/equipment', requireRole('receptionist', 'admin'), async (req, res)
         assigned_to || null, initialQuantity, maximumStockValue, normalizePrice(price_per_item), 1,
       ]
     );
+
+    await logInventoryAction(pool, req, {
+      action: 'inventory_item_added',
+      description: 'Added new equipment',
+      importantDetails: `${equipment_name} (ID: ${result.insertId})`,
+      branchId: branch_id,
+      extraDetails: {
+        category: 'equipment',
+        item_id: result.insertId,
+        item_name: equipment_name,
+        quantity: initialQuantity,
+      },
+    });
+
     res.status(201).json({ id: result.insertId, message: 'Equipment added' });
   } catch (err) {
     console.error(err);
@@ -924,6 +1068,7 @@ router.patch('/equipment/:id', requireRole('receptionist', 'admin'), async (req,
         id,
       ]
     );
+
     const afterRow = await fetchInventorySnapshot(pool, 'equipment', id);
     await logInventoryUpdate(pool, req, 'equipment', beforeRow, afterRow, [
       { label: 'Equipment Name', column: 'equipment_name' },
@@ -941,6 +1086,7 @@ router.patch('/equipment/:id', requireRole('receptionist', 'admin'), async (req,
       { label: 'Critical Stock Level', column: 'low_stock_threshold' },
       { label: 'Maximum Stock', column: 'maximum_stock' },
     ]);
+
     const updated = await fetchInventoryAlertRow(pool, 'equipment', id);
     await createInventoryStatusNotifications(pool, existing, updated);
     res.json({ message: 'Equipment updated' });
@@ -953,8 +1099,28 @@ router.patch('/equipment/:id', requireRole('receptionist', 'admin'), async (req,
 router.delete('/equipment/:id', requireRole('admin'), async (req, res) => {
   const id = parseInt(req.params.id, 10);
   try {
+    const [rows] = await pool.query(
+      'SELECT id, branch_id, equipment_name FROM equipment WHERE id = ? LIMIT 1',
+      [id]
+    );
+    if (!rows.length) return res.status(404).json({ message: 'Equipment not found' });
+
+    const item = rows[0];
     const [result] = await pool.query('DELETE FROM equipment WHERE id = ?', [id]);
     if (result.affectedRows === 0) return res.status(404).json({ message: 'Equipment not found' });
+
+    await logInventoryAction(pool, req, {
+      action: 'inventory_item_deleted',
+      description: 'Deleted equipment',
+      importantDetails: `${item.equipment_name} (ID: ${id})`,
+      branchId: item.branch_id,
+      extraDetails: {
+        category: 'equipment',
+        item_id: id,
+        item_name: item.equipment_name,
+      },
+    });
+
     res.json({ message: 'Equipment deleted' });
   } catch (err) {
     console.error(err);
@@ -1141,25 +1307,23 @@ router.post('/purchase-expenses', requireRole('admin'), async (req, res) => {
       ]
     );
 
-    await connection.query(
-      `INSERT INTO audit_logs (user_id, action, branch_id, details)
-       VALUES (?, 'inventory_purchase_expense', ?, ?)`,
-      [
-        req.user.user_id,
-        branchId,
-      JSON.stringify({
-          category,
-          [config.idKey]: inventoryId,
-          item_name: itemNameValue,
-          supplier: supplier || null,
-          quantity_added: quantity,
-          price_per_item: price,
-          total_expense: totalExpense,
-          expense_date: expenseDate,
-          expense_id: expenseResult.insertId,
-        }),
-      ]
-    );
+    await logInventoryAction(connection, req, {
+      action: 'inventory_purchase_expense',
+      description: 'Recorded an inventory purchase expense',
+      importantDetails: `${itemNameValue} x ${quantity}, total ${totalExpense}`,
+      branchId,
+      extraDetails: {
+        category,
+        [config.idKey]: inventoryId,
+        item_name: itemNameValue,
+        supplier: supplier || null,
+        quantity_added: quantity,
+        price_per_item: price,
+        total_expense: totalExpense,
+        expense_date: expenseDate,
+        expense_id: expenseResult.insertId,
+      },
+    });
 
     await connection.commit();
 
@@ -1236,12 +1400,16 @@ router.get('/usage-history', requireRole('admin', 'receptionist'), async (req, r
     const whereParts = [branch.clause];
     const params = [...branch.params];
 
-    if (startDate && endDate) {
-      whereParts.push('h.deducted_at >= ? AND h.deducted_at < DATE_ADD(?, INTERVAL 1 DAY)');
-      params.push(`${startDate} 00:00:00`, `${endDate} 00:00:00`);
-    } else if (startDate) {
-      whereParts.push('h.deducted_at >= ? AND h.deducted_at < DATE_ADD(?, INTERVAL 1 DAY)');
-      params.push(`${startDate} 00:00:00`, `${startDate} 00:00:00`);
+    if (startDate && endDate && startDate > endDate) {
+      return res.status(400).json({ message: 'start_date must be on or before end_date' });
+    }
+    if (startDate) {
+      whereParts.push('h.deducted_at >= ?');
+      params.push(`${startDate} 00:00:00`);
+    }
+    if (endDate) {
+      whereParts.push('h.deducted_at < DATE_ADD(?, INTERVAL 1 DAY)');
+      params.push(`${endDate} 00:00:00`);
     }
 
     const [rows] = await pool.query(
@@ -1307,15 +1475,16 @@ router.get('/service-kit-history', requireRole('admin'), async (req, res) => {
     const whereParts = [`al.action = 'service_kit_managed'`];
     const params = [];
 
-    if (startDate && endDate) {
-      whereParts.push(`al.created_at >= ? AND al.created_at < DATE_ADD(?, INTERVAL 1 DAY)`);
-      params.push(`${startDate} 00:00:00`, endDate);
-    } else if (startDate) {
-      whereParts.push(`al.created_at >= ? AND al.created_at < DATE_ADD(?, INTERVAL 1 DAY)`);
-      params.push(`${startDate} 00:00:00`, startDate);
-    } else if (endDate) {
-      whereParts.push(`al.created_at < DATE_ADD(?, INTERVAL 1 DAY)`);
-      params.push(endDate);
+    if (startDate && endDate && startDate > endDate) {
+      return res.status(400).json({ message: 'start_date must be on or before end_date' });
+    }
+    if (startDate) {
+      whereParts.push('al.created_at >= ?');
+      params.push(`${startDate} 00:00:00`);
+    }
+    if (endDate) {
+      whereParts.push('al.created_at < DATE_ADD(?, INTERVAL 1 DAY)');
+      params.push(`${endDate} 00:00:00`);
     }
 
     if (branchId) {
@@ -1364,7 +1533,7 @@ router.get('/service-kit-history', requireRole('admin'), async (req, res) => {
 router.get('/items/:category/:id/history', requireRole('admin', 'receptionist'), async (req, res) => {
   const categoryParam = String(req.params.category || '').toLowerCase();
   const category = categoryParam === 'supplies' ? 'supply' : categoryParam;
-  const id = parseInt(req.params.id, 10);
+  const id = Number.parseInt(req.params.id, 10);
   const config = getInventoryConfig(category);
 
   if (!config || !id) {
@@ -1475,62 +1644,23 @@ router.get('/items/:category/:id/history', requireRole('admin', 'receptionist'),
       summary: `Deducted ${Number(row.quantity_deducted || 0)} item(s)${row.service_name ? ` for ${row.service_name}` : ''}.`,
       changes: [
         { field: 'Quantity Deducted', before: 'N/A', after: formatAuditValue(row.quantity_deducted) },
+        { field: 'Service', before: 'N/A', after: row.service_name || 'N/A' },
         { field: 'Appointment Date', before: 'N/A', after: formatAuditValue(row.appointment_start_time) },
       ],
     }));
 
     const records = [...auditRecords, ...usageRecords]
-      .sort((a, b) => new Date(b.changed_at || 0) - new Date(a.changed_at || 0))
-      .slice(0, 500);
-
-    res.json({ records });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ message: 'Server error' });
-  }
-});
-
-router.get('/service-kits/:serviceId', async (req, res) => {
-  const serviceId = parseInt(req.params.serviceId, 10);
-  const branchId = parseInt(req.query.branch_id, 10);
-
-  if (!branchId) {
-    return res.status(400).json({ message: 'branch_id query param is required' });
-  }
-  if (!validateBranchAccess(req, branchId)) {
-    return res.status(403).json({ message: 'No access to this branch' });
-  }
-
-  try {
-    const kit = await getServiceKitRecord(pool, serviceId, branchId);
-    if (!kit) {
-      return res.json({
-        service_id: serviceId,
-        branch_id: branchId,
-        kit_exists: false,
-        items: [],
-        message: 'No kit defined for this service. Dentist will enter items manually.',
-      });
-    }
-
-    const availability = await getServiceKitAvailability(pool, { serviceId, branchId });
+      .sort((a, b) => new Date(b.changed_at) - new Date(a.changed_at));
 
     res.json({
-      service_id: serviceId,
-      branch_id: branchId,
-      kit_id: kit.id,
-      kit_branch_id: kit.branch_id,
-      kit_exists: true,
-      notes: kit.notes,
-      items: availability.items.map((item) => ({
-        category: item.category,
-        item_name: item.item_name,
-        default_quantity: item.required_quantity,
-        inventory_id: item.inventory_id,
-        current_stock: item.current_stock,
-        available: item.inventory_id !== null,
-        sufficient: item.sufficient,
-      })),
+      item: {
+        id: item.id,
+        name: item[config.nameColumn],
+        category,
+        branch_id: item.branch_id,
+        branch_name: item.branch_name,
+      },
+      records,
     });
   } catch (err) {
     console.error(err);
@@ -1538,68 +1668,151 @@ router.get('/service-kits/:serviceId', async (req, res) => {
   }
 });
 
-router.put('/service-kits/:serviceId', requireRole('admin'), async (req, res) => {
+// ─────────────────────────────────────────────────────────────
+// SERVICE KIT MANAGEMENT
+// ─────────────────────────────────────────────────────────────
+
+router.get('/service-kits', requireRole('admin', 'dentist', 'receptionist'), async (req, res) => {
+  const branchId = req.query.branch_id ? Number.parseInt(req.query.branch_id, 10) : null;
+
+  if (req.query.branch_id && (!Number.isInteger(branchId) || branchId <= 0)) {
+    return res.status(400).json({ message: 'Invalid branch_id' });
+  }
+  if (req.user.role !== 'admin' && !branchId) {
+    return res.status(400).json({ message: 'branch_id is required' });
+  }
+  if (branchId && !validateBranchAccess(req, branchId)) {
+    return res.status(403).json({ message: 'No access to this branch' });
+  }
+
+  try {
+    await ensureServiceKitsBranchColumn();
+    const rows = await getServiceKitRows(pool, null, branchId);
+    res.json({ service_kits: rows });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+router.get('/service-kits/:serviceId', requireRole('admin', 'dentist', 'receptionist'), async (req, res) => {
   const serviceId = parseInt(req.params.serviceId, 10);
-  const { notes = null, items = [], branch_id = null } = req.body || {};
+  const branchId = req.query.branch_id ? parseInt(req.query.branch_id, 10) : null;
+
+  if (!Number.isInteger(serviceId) || serviceId <= 0) {
+    return res.status(400).json({ message: 'Invalid service ID' });
+  }
+  if (req.query.branch_id && (!Number.isInteger(branchId) || branchId <= 0)) {
+    return res.status(400).json({ message: 'Invalid branch_id' });
+  }
+  if (req.user.role !== 'admin' && !branchId) {
+    return res.status(400).json({ message: 'branch_id is required' });
+  }
+  if (branchId && !validateBranchAccess(req, branchId)) {
+    return res.status(403).json({ message: 'No access to this branch' });
+  }
+
+  try {
+    await ensureServiceKitsBranchColumn();
+    const record = await getServiceKitRecord(pool, serviceId, branchId);
+    res.json({ service_kit: record });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: 'Server error' });
+  }
+});
+
+router.put('/service-kits/:serviceId', requireRole('admin', 'receptionist'), async (req, res) => {
+  const serviceId = parseInt(req.params.serviceId, 10);
+  const { branch_id, notes, items } = req.body;
   const auditBranchId = branch_id ? parseInt(branch_id, 10) : null;
 
-  if (!serviceId) return res.status(400).json({ message: 'Invalid service id' });
-  if (!auditBranchId) return res.status(400).json({ message: 'branch_id is required' });
+  if (!Number.isInteger(serviceId) || serviceId <= 0) return res.status(400).json({ message: 'Invalid service ID' });
+  if (!Array.isArray(items)) return res.status(400).json({ message: 'items must be an array' });
+  if (!Number.isInteger(auditBranchId) || auditBranchId <= 0) return res.status(400).json({ message: 'A valid branch_id is required' });
   if (!validateBranchAccess(req, auditBranchId)) {
     return res.status(403).json({ message: 'No access to this branch' });
   }
-  if (!Array.isArray(items)) return res.status(400).json({ message: 'items must be an array' });
-
-  await ensureServiceKitsBranchColumn(pool);
 
   const conn = await pool.getConnection();
+
   try {
+    await ensureServiceKitsBranchColumn();
     await conn.beginTransaction();
 
-    const [serviceRows] = await conn.query('SELECT id, name FROM services WHERE id = ? LIMIT 1', [serviceId]);
+    const [serviceRows] = await conn.query(
+      'SELECT id, name FROM services WHERE id = ? LIMIT 1',
+      [serviceId]
+    );
     if (!serviceRows.length) {
       await conn.rollback();
       return res.status(404).json({ message: 'Service not found' });
     }
-    const serviceName = serviceRows[0].name;
 
-    const [kitRows] = await conn.query('SELECT id FROM service_kits WHERE service_id = ? AND branch_id <=> ? LIMIT 1', [serviceId, auditBranchId]);
-    let kitId = kitRows[0]?.id || null;
-    const wasNew = !kitId;
+    const [kitRows] = await conn.query(
+      'SELECT id FROM service_kits WHERE service_id = ? AND branch_id <=> ? LIMIT 1',
+      [serviceId, auditBranchId]
+    );
 
-    if (!kitId) {
-      const [insertKit] = await conn.query('INSERT INTO service_kits (service_id, branch_id, notes) VALUES (?, ?, ?)', [serviceId, auditBranchId, notes]);
+    let kitId;
+    const wasNew = kitRows.length === 0;
+
+    if (wasNew) {
+      const [insertKit] = await conn.query(
+        'INSERT INTO service_kits (service_id, branch_id, notes) VALUES (?, ?, ?)',
+        [serviceId, auditBranchId, notes || null]
+      );
       kitId = insertKit.insertId;
     } else {
-      await conn.query('UPDATE service_kits SET notes = ? WHERE id = ?', [notes, kitId]);
+      kitId = kitRows[0].id;
+      await conn.query(
+        'UPDATE service_kits SET notes = ? WHERE id = ?',
+        [notes || null, kitId]
+      );
       await conn.query('DELETE FROM service_kit_items WHERE service_kit_id = ?', [kitId]);
     }
 
-    const cleanItems = items
-      .map((item) => ({
-        category: String(item?.category || '').trim(),
-        item_name: String(item?.item_name || '').trim(),
-        default_quantity: Number.parseInt(item?.default_quantity, 10),
-      }))
-      .filter((item) => ['supply', 'medicine', 'equipment'].includes(item.category) && item.item_name && item.default_quantity > 0);
+    for (const item of items) {
+      const category = String(item.category || '').toLowerCase();
+      const inventoryId = parseInt(item.inventory_id, 10);
+      const quantity = Number(item.quantity || 0);
 
-    if (cleanItems.length > 0) {
+      if (!['supply', 'medicine', 'equipment'].includes(category) || !inventoryId || quantity <= 0) {
+        await conn.rollback();
+        return res.status(400).json({ message: 'Invalid service kit item.' });
+      }
+
       await conn.query(
-        `INSERT INTO service_kit_items (service_kit_id, category, item_name, default_quantity)
-         VALUES ${cleanItems.map(() => '(?, ?, ?, ?)').join(', ')}`,
-        cleanItems.flatMap((item) => [kitId, item.category, item.item_name, item.default_quantity])
+        `INSERT INTO service_kit_items (service_kit_id, category, inventory_id, quantity)
+         VALUES (?, ?, ?, ?)`,
+        [kitId, category, inventoryId, quantity]
       );
     }
 
-    const [branchRows] = await conn.query('SELECT address, name FROM branches WHERE id = ? LIMIT 1', [auditBranchId]);
-    const branchAddress = branchRows[0]?.address || branchRows[0]?.name || null;
+    const [branchRows] = auditBranchId
+      ? await conn.query('SELECT address, name FROM branches WHERE id = ? LIMIT 1', [auditBranchId])
+      : [[]];
 
-    await conn.query(
-      `INSERT INTO audit_logs (user_id, action, branch_id, details) VALUES (?, 'service_kit_managed', ?, ?)`,
-      [req.user.user_id, auditBranchId, JSON.stringify({ service_id: serviceId, service_name: serviceName, branch_id: auditBranchId, items: cleanItems, was_new: wasNew, branch_address: branchAddress })]
-    );
+    await logInventoryAction(conn, req, {
+      action: 'service_kit_managed',
+      description: wasNew ? 'Created a service kit' : 'Updated a service kit',
+      importantDetails: `${serviceRows[0].name} (Service ID: ${serviceId})`,
+      branchId: auditBranchId,
+      extraDetails: {
+        service_id: serviceId,
+        service_name: serviceRows[0].name,
+        kit_id: kitId,
+        branch_id: auditBranchId,
+        branch_name: branchRows[0]?.name || null,
+        branch_address: branchRows[0]?.address || null,
+        was_new: wasNew,
+        notes: notes || null,
+        items,
+      },
+    });
 
     await conn.commit();
+
     const savedItems = await getServiceKitRows(pool, serviceId, auditBranchId);
     res.json({ service_id: serviceId, branch_id: auditBranchId, kit_id: kitId, notes, items: savedItems });
   } catch (err) {
@@ -1612,89 +1825,15 @@ router.put('/service-kits/:serviceId', requireRole('admin'), async (req, res) =>
 });
 
 // ─────────────────────────────────────────────────────────────
-// CONSUMPTION LOOKUP — what was used for a completed appointment?
-// ─────────────────────────────────────────────────────────────
-
-router.get('/appointments/:appointmentId/consumption', async (req, res) => {
-  const appointmentId = parseInt(req.params.appointmentId, 10);
-  const userId = req.user.user_id;
-  const role = req.user.role;
-
-  try {
-    const [apptRows] = await pool.query(
-      `SELECT id, dentist_id, branch_id, status FROM appointments WHERE id = ?`,
-      [appointmentId]
-    );
-    if (apptRows.length === 0) {
-      return res.status(404).json({ message: 'Appointment not found' });
-    }
-    const appt = apptRows[0];
-
-    if (role === 'dentist' && appt.dentist_id !== userId) {
-      return res.status(403).json({ message: 'Forbidden' });
-    }
-    if ((role === 'receptionist' || role === 'admin') && !validateBranchAccess(req, appt.branch_id)) {
-      return res.status(403).json({ message: 'No access to this branch' });
-    }
-
-    const [items] = await pool.query(
-      `SELECT ac.category, ac.item_id, ac.item_name, ac.quantity_used, ac.recorded_by,
-              u.role AS recorded_by_role, u.name AS recorded_by_name
-       FROM appointment_consumption ac
-       LEFT JOIN users u ON u.id = ac.recorded_by
-       WHERE ac.appointment_id = ?`,
-      [appointmentId]
-    );
-    const submittedBy = items.length > 0
-      ? {
-          user_id: items[0].recorded_by || null,
-          name: items[0].recorded_by_name || null,
-          role: items[0].recorded_by_role || null,
-        }
-      : null;
-    const [editedRows] = await pool.query(
-      `SELECT al.user_id, al.created_at, u.name AS edited_by_name, u.role AS edited_by_role
-       FROM audit_logs al
-       LEFT JOIN users u ON u.id = al.user_id
-       WHERE al.action = 'appointment_consumption_updated'
-         AND (
-           al.details LIKE ?
-           OR al.details LIKE ?
-         )
-       ORDER BY al.created_at DESC, al.id DESC
-       LIMIT 1`,
-      [`%"appointment_id":${appointmentId}%`, `%"appointment_id": ${appointmentId}%`]
-    );
-    const editedBy = editedRows.length > 0
-      ? {
-          user_id: editedRows[0].user_id || null,
-          name: editedRows[0].edited_by_name || null,
-          role: editedRows[0].edited_by_role || null,
-        }
-      : null;
-    const editedAt = editedRows.length > 0 ? editedRows[0].created_at || null : null;
-
-    res.json({
-      appointment_id: appointmentId,
-      submitted: items.length > 0,
-      submitted_by: submittedBy,
-      edited_by: editedBy,
-      edited_at: editedAt,
-      items,
-    });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ message: 'Server error' });
-  }
-});
-
-// ─────────────────────────────────────────────────────────────
-// CONSUMPTION SUBMISSION — decrement inventory atomically
+// APPOINTMENT INVENTORY CONSUMPTION
 // ─────────────────────────────────────────────────────────────
 
 router.post('/appointments/:appointmentId/consumption', requireRole('dentist', 'receptionist', 'admin'), async (req, res) => {
-  const appointmentId = parseInt(req.params.appointmentId, 10);
+  const appointmentId = Number.parseInt(req.params.appointmentId, 10);
   const { items, mark_complete } = req.body;
+  if (!Number.isInteger(appointmentId) || appointmentId <= 0) {
+    return res.status(400).json({ message: 'Invalid appointment ID' });
+  }
   const userId = req.user.user_id;
   const role = req.user.role;
 
@@ -1703,6 +1842,7 @@ router.post('/appointments/:appointmentId/consumption', requireRole('dentist', '
   }
 
   const conn = await pool.getConnection();
+
   try {
     await conn.beginTransaction();
 
@@ -1715,49 +1855,63 @@ router.post('/appointments/:appointmentId/consumption', requireRole('dentist', '
       await conn.rollback();
       return res.status(404).json({ message: 'Appointment not found' });
     }
+
     const appt = apptRows[0];
 
     if (role === 'dentist' && appt.dentist_id !== userId) {
       await conn.rollback();
       return res.status(403).json({ message: 'You are not the dentist for this appointment' });
     }
-
     if (!validateBranchAccess(req, appt.branch_id)) {
       await conn.rollback();
       return res.status(403).json({ message: 'No access to this branch' });
     }
 
-    const [existing] = await conn.query(
-      `SELECT id FROM appointment_consumption WHERE appointment_id = ? LIMIT 1`,
+    const [existingRows] = await conn.query(
+      `SELECT category, item_id, quantity_used
+       FROM appointment_consumption
+       WHERE appointment_id = ?`,
       [appointmentId]
     );
-    if (existing.length > 0) {
+    if (existingRows.length > 0) {
       await conn.rollback();
-      return res.status(409).json({ message: 'Consumption already recorded for this appointment' });
+      return res.status(409).json({ message: 'Consumption has already been recorded. Use the update endpoint instead.' });
     }
 
     const serviceId = appt.service_id || null;
     let serviceName = null;
+
     try {
-      const [serviceRows] = await conn.query(`SELECT name FROM services WHERE id = ?`, [serviceId]);
+      const [serviceRows] = await conn.query('SELECT name FROM services WHERE id = ?', [serviceId]);
       serviceName = serviceRows.length ? serviceRows[0].name : null;
     } catch {
       serviceName = null;
     }
 
     const decrementResults = [];
-    for (const item of items) {
-      const { category, inventory_id, quantity_used } = item;
 
-      if (!category || !inventory_id || !quantity_used || quantity_used <= 0) {
+    for (const item of items) {
+      const category = String(item?.category || '').trim().toLowerCase();
+      const inventory_id = Number.parseInt(item?.inventory_id, 10);
+      const quantity_used = Number(item?.quantity_used);
+
+      if (!Number.isInteger(inventory_id) || inventory_id <= 0 || !Number.isFinite(quantity_used) || quantity_used <= 0) {
         await conn.rollback();
         return res.status(400).json({
           message: 'Each item needs category, inventory_id, and positive quantity_used',
         });
       }
 
-      const validCategories = { supply: 'supplies', medicine: 'medicines', equipment: 'equipment' };
-      const nameColumns = { supply: 'supply_name', medicine: 'medicine_name', equipment: 'equipment_name' };
+      const validCategories = {
+        supply: 'supplies',
+        medicine: 'medicines',
+        equipment: 'equipment',
+      };
+      const nameColumns = {
+        supply: 'supply_name',
+        medicine: 'medicine_name',
+        equipment: 'equipment_name',
+      };
 
       if (!validCategories[category]) {
         await conn.rollback();
@@ -1769,21 +1923,23 @@ router.post('/appointments/:appointmentId/consumption', requireRole('dentist', '
 
       const [invRows] = await conn.query(
         `SELECT id, branch_id, ${nameCol} AS name, category AS item_category, quantity
-         FROM ${table} WHERE id = ? FOR UPDATE`,
+         FROM ${table}
+         WHERE id = ?
+         FOR UPDATE`,
         [inventory_id]
       );
+
       if (invRows.length === 0) {
         await conn.rollback();
         return res.status(404).json({ message: `${category} id ${inventory_id} not found` });
       }
+
       const invItem = invRows[0];
       const previousInventoryRow = await fetchInventoryAlertRow(conn, category, inventory_id);
 
-      if (invItem.branch_id !== appt.branch_id) {
+      if (Number(invItem.branch_id) !== Number(appt.branch_id)) {
         await conn.rollback();
-        return res.status(400).json({
-          message: `${invItem.name} is not at this appointment's branch`,
-        });
+        return res.status(400).json({ message: `${invItem.name} is not at this appointment's branch` });
       }
 
       if (invItem.quantity < quantity_used) {
@@ -1797,17 +1953,20 @@ router.post('/appointments/:appointmentId/consumption', requireRole('dentist', '
         `UPDATE ${table} SET quantity = quantity - ? WHERE id = ?`,
         [quantity_used, inventory_id]
       );
+
       const updatedInventoryRow = await fetchInventoryAlertRow(conn, category, inventory_id);
       await createInventoryStatusNotifications(conn, previousInventoryRow, updatedInventoryRow);
 
       await conn.query(
-        `INSERT INTO appointment_consumption (appointment_id, category, item_id, item_name, quantity_used, recorded_by)
+        `INSERT INTO appointment_consumption
+         (appointment_id, category, item_id, item_name, quantity_used, recorded_by)
          VALUES (?, ?, ?, ?, ?, ?)`,
         [appointmentId, category, inventory_id, invItem.name, quantity_used, userId]
       );
 
       const inventoryType =
-        category === 'medicine' ? 'medicine' : category === 'equipment' ? 'equipment' : 'supply';
+        category === 'medicine' ? 'medicine' :
+        category === 'equipment' ? 'equipment' : 'supply';
 
       await conn.query(
         `INSERT INTO inventory_usage_history
@@ -1845,15 +2004,17 @@ router.post('/appointments/:appointmentId/consumption', requireRole('dentist', '
       );
     }
 
-    await conn.query(
-      `INSERT INTO audit_logs (user_id, action, branch_id, details)
-       VALUES (?, 'appointment_consumption', ?, ?)`,
-      [userId, appt.branch_id, JSON.stringify({
+    await logInventoryAction(conn, req, {
+      action: 'appointment_consumption',
+      description: 'Recorded inventory usage for an appointment',
+      importantDetails: `Appointment ID: ${appointmentId}, ${items.length} item(s)`,
+      branchId: appt.branch_id,
+      extraDetails: {
         appointment_id: appointmentId,
         items_count: items.length,
         items: decrementResults,
-      })]
-    );
+      },
+    });
 
     if (role === 'receptionist' && appt.dentist_id) {
       const receptionistName = req.user?.name || 'Receptionist';
@@ -1873,7 +2034,7 @@ router.post('/appointments/:appointmentId/consumption', requireRole('dentist', '
     res.json({
       message: 'Consumption recorded',
       appointment_id: appointmentId,
-      status: mark_complete ? 'completed' : appt.status,
+      status: mark_complete && appt.status === 'scheduled' ? 'completed' : appt.status,
       items: decrementResults,
     });
   } catch (err) {
@@ -1886,8 +2047,11 @@ router.post('/appointments/:appointmentId/consumption', requireRole('dentist', '
 });
 
 router.put('/appointments/:appointmentId/consumption', requireRole('dentist', 'receptionist', 'admin'), async (req, res) => {
-  const appointmentId = parseInt(req.params.appointmentId, 10);
+  const appointmentId = Number.parseInt(req.params.appointmentId, 10);
   const { items } = req.body;
+  if (!Number.isInteger(appointmentId) || appointmentId <= 0) {
+    return res.status(400).json({ message: 'Invalid appointment ID' });
+  }
   const userId = req.user.user_id;
   const role = req.user.role;
 
@@ -1939,7 +2103,12 @@ router.put('/appointments/:appointmentId/consumption', requireRole('dentist', 'r
       [appointmentId]
     );
 
-    const tableByCategory = { supply: 'supplies', medicine: 'medicines', equipment: 'equipment' };
+    const tableByCategory = {
+      supply: 'supplies',
+      medicine: 'medicines',
+      equipment: 'equipment',
+    };
+
     for (const row of existingRows) {
       const table = tableByCategory[row.category];
       if (!table) continue;
@@ -1950,53 +2119,73 @@ router.put('/appointments/:appointmentId/consumption', requireRole('dentist', 'r
       );
     }
 
-    await conn.query(`DELETE FROM appointment_consumption WHERE appointment_id = ?`, [appointmentId]);
-    await conn.query(`DELETE FROM inventory_usage_history WHERE appointment_id = ?`, [appointmentId]);
+    await conn.query('DELETE FROM appointment_consumption WHERE appointment_id = ?', [appointmentId]);
+    await conn.query('DELETE FROM inventory_usage_history WHERE appointment_id = ?', [appointmentId]);
 
     const serviceId = appt.service_id || null;
     let serviceName = null;
+
     try {
-      const [serviceRows] = await conn.query(`SELECT name FROM services WHERE id = ?`, [serviceId]);
+      const [serviceRows] = await conn.query('SELECT name FROM services WHERE id = ?', [serviceId]);
       serviceName = serviceRows.length ? serviceRows[0].name : null;
     } catch {
       serviceName = null;
     }
 
     const decrementResults = [];
+
     for (const item of items) {
-      const { category, inventory_id, quantity_used } = item;
-      if (!category || !inventory_id || !quantity_used || quantity_used <= 0) {
+      const category = String(item?.category || '').trim().toLowerCase();
+      const inventory_id = Number.parseInt(item?.inventory_id, 10);
+      const quantity_used = Number(item?.quantity_used);
+
+      if (!Number.isInteger(inventory_id) || inventory_id <= 0 || !Number.isFinite(quantity_used) || quantity_used <= 0) {
         await conn.rollback();
         return res.status(400).json({
           message: 'Each item needs category, inventory_id, and positive quantity_used',
         });
       }
 
-      const validCategories = { supply: 'supplies', medicine: 'medicines', equipment: 'equipment' };
-      const nameColumns = { supply: 'supply_name', medicine: 'medicine_name', equipment: 'equipment_name' };
+      const validCategories = {
+        supply: 'supplies',
+        medicine: 'medicines',
+        equipment: 'equipment',
+      };
+      const nameColumns = {
+        supply: 'supply_name',
+        medicine: 'medicine_name',
+        equipment: 'equipment_name',
+      };
+
       if (!validCategories[category]) {
         await conn.rollback();
         return res.status(400).json({ message: `Invalid category: ${category}` });
       }
+
       const table = validCategories[category];
       const nameCol = nameColumns[category];
 
       const [invRows] = await conn.query(
         `SELECT id, branch_id, ${nameCol} AS name, category AS item_category, quantity
-         FROM ${table} WHERE id = ? FOR UPDATE`,
+         FROM ${table}
+         WHERE id = ?
+         FOR UPDATE`,
         [inventory_id]
       );
+
       if (invRows.length === 0) {
         await conn.rollback();
         return res.status(404).json({ message: `${category} id ${inventory_id} not found` });
       }
+
       const invItem = invRows[0];
       const previousInventoryRow = await fetchInventoryAlertRow(conn, category, inventory_id);
 
-      if (invItem.branch_id !== appt.branch_id) {
+      if (Number(invItem.branch_id) !== Number(appt.branch_id)) {
         await conn.rollback();
         return res.status(400).json({ message: `${invItem.name} is not at this appointment's branch` });
       }
+
       if (invItem.quantity < quantity_used) {
         await conn.rollback();
         return res.status(400).json({
@@ -2004,18 +2193,25 @@ router.put('/appointments/:appointmentId/consumption', requireRole('dentist', 'r
         });
       }
 
-      await conn.query(`UPDATE ${table} SET quantity = quantity - ? WHERE id = ?`, [quantity_used, inventory_id]);
+      await conn.query(
+        `UPDATE ${table} SET quantity = quantity - ? WHERE id = ?`,
+        [quantity_used, inventory_id]
+      );
+
       const updatedInventoryRow = await fetchInventoryAlertRow(conn, category, inventory_id);
       await createInventoryStatusNotifications(conn, previousInventoryRow, updatedInventoryRow);
 
       await conn.query(
-        `INSERT INTO appointment_consumption (appointment_id, category, item_id, item_name, quantity_used, recorded_by)
+        `INSERT INTO appointment_consumption
+         (appointment_id, category, item_id, item_name, quantity_used, recorded_by)
          VALUES (?, ?, ?, ?, ?, ?)`,
         [appointmentId, category, inventory_id, invItem.name, quantity_used, userId]
       );
 
       const inventoryType =
-        category === 'medicine' ? 'medicine' : category === 'equipment' ? 'equipment' : 'supply';
+        category === 'medicine' ? 'medicine' :
+        category === 'equipment' ? 'equipment' : 'supply';
+
       await conn.query(
         `INSERT INTO inventory_usage_history
          (appointment_id, branch_id, inventory_type, item_id, item_name, item_category, quantity_deducted,
@@ -2045,15 +2241,17 @@ router.put('/appointments/:appointmentId/consumption', requireRole('dentist', 'r
       });
     }
 
-    await conn.query(
-      `INSERT INTO audit_logs (user_id, action, branch_id, details)
-       VALUES (?, 'appointment_consumption_updated', ?, ?)`,
-      [userId, appt.branch_id, JSON.stringify({
+    await logInventoryAction(conn, req, {
+      action: 'appointment_consumption_updated',
+      description: 'Updated inventory usage for an appointment',
+      importantDetails: `Appointment ID: ${appointmentId}, ${items.length} item(s)`,
+      branchId: appt.branch_id,
+      extraDetails: {
         appointment_id: appointmentId,
         items_count: items.length,
         items: decrementResults,
-      })]
-    );
+      },
+    });
 
     if (role === 'receptionist' && appt.dentist_id) {
       const receptionistName = req.user?.name || 'Receptionist';
@@ -2074,6 +2272,7 @@ router.put('/appointments/:appointmentId/consumption', requireRole('dentist', 'r
         ? String(appt.start_time)
         : 'the recorded schedule';
       const rowsToInsert = existingReceptionistSubmitters.filter((row) => Number(row.user_id) > 0);
+
       if (rowsToInsert.length > 0) {
         await conn.query(
           `INSERT INTO notifications (user_id, type, title, body, related_type, related_id)
@@ -2088,6 +2287,7 @@ router.put('/appointments/:appointmentId/consumption', requireRole('dentist', 'r
     }
 
     await conn.commit();
+
     res.json({
       message: 'Consumption updated',
       appointment_id: appointmentId,
