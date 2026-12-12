@@ -23,6 +23,29 @@ router.use(authenticate);
 
 const CLINIC_TIMEZONE = 'Asia/Manila';
 
+function formatAuditDeviceBrowser(userAgent) {
+  if (!userAgent) return 'N/A';
+
+  const ua = String(userAgent).toLowerCase();
+  let browser = 'Unknown Browser';
+  let os = 'Unknown OS';
+
+  if (ua.includes('edg/')) browser = 'Microsoft Edge';
+  else if (ua.includes('opr/') || ua.includes('opera')) browser = 'Opera';
+  else if (ua.includes('firefox/')) browser = 'Firefox';
+  else if (ua.includes('samsungbrowser/')) browser = 'Samsung Internet';
+  else if (ua.includes('chrome/')) browser = 'Chrome';
+  else if (ua.includes('safari/')) browser = 'Safari';
+
+  if (ua.includes('windows')) os = 'Windows';
+  else if (ua.includes('iphone') || ua.includes('ipad') || ua.includes('ipod')) os = 'iOS';
+  else if (ua.includes('android')) os = 'Android';
+  else if (ua.includes('macintosh') || ua.includes('mac os')) os = 'macOS';
+  else if (ua.includes('linux')) os = 'Linux';
+
+  return `${browser} / ${os}`;
+}
+
 function normalizeBufferMinutes(value) {
   const parsed = Number(value);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : APPOINTMENT_BUFFER_MINUTES;
@@ -1183,9 +1206,10 @@ router.post('/', requireRole('receptionist', 'admin', 'patient'), async (req, re
     );
 
     await conn.query(
-      `INSERT INTO audit_logs (user_id, action, branch_id, details)
-      VALUES (?, 'appointment_created', ?, ?)`,
-      [userId, effectiveBranchId, JSON.stringify({
+      `INSERT INTO audit_logs
+        (user_id, action, device_browser, log_status, branch_id, details)
+       VALUES (?, 'appointment_created', ?, 'success', ?, ?)`,
+      [userId, formatAuditDeviceBrowser(req.headers['user-agent']), effectiveBranchId, JSON.stringify({
         description: `${role.charAt(0).toUpperCase() + role.slice(1)} created an appointment${isReschedule ? ' by rescheduling an existing appointment' : ''}.`,
         importantDetails: `Appointment ID: ${result.insertId} | Patient ID: ${effectivePatientId} | Dentist ID: ${assignedDentistId} | Service ID: ${service_id} | Schedule: ${formatClinicSchedule(start)}`,
         appointment_id: result.insertId,
@@ -1327,9 +1351,10 @@ router.patch('/:id/cancel', async (req, res) => {
     );
 
     await pool.query(
-      `INSERT INTO audit_logs (user_id, action, branch_id, details)
-      VALUES (?, 'appointment_cancelled', ?, ?)`,
-      [userId, appt.branch_id, JSON.stringify({
+      `INSERT INTO audit_logs
+        (user_id, action, device_browser, log_status, branch_id, details)
+       VALUES (?, 'appointment_cancelled', ?, 'success', ?, ?)`,
+      [userId, formatAuditDeviceBrowser(req.headers['user-agent']), appt.branch_id, JSON.stringify({
         description: `${role.charAt(0).toUpperCase() + role.slice(1)} cancelled an appointment.`,
         importantDetails: `Appointment ID: ${id} | Patient ID: ${appt.patient_id} | Dentist ID: ${appt.dentist_id} | Previous Status: ${appt.status} | Reason: ${reason || 'Not provided'}`,
         appointment_id: id,
@@ -1351,9 +1376,7 @@ router.patch('/:id/cancel', async (req, res) => {
         [id]
       );
       const detail = details[0] || {};
-      const schedule = detail.start_time
-        ? formatClinicSchedule(detail.start_time)
-        : 'their scheduled time';
+      const schedule = detail.start_time ? formatClinicSchedule(detail.start_time) : 'their scheduled time';
 
       try {
         const cancellationNotif = {
@@ -1381,12 +1404,8 @@ router.patch('/:id/cancel', async (req, res) => {
         [id]
       );
       const detail = details[0] || {};
-      const schedule = detail.start_time
-        ? formatClinicSchedule(detail.start_time)
-        : 'your scheduled time';
-      const notifBody = reason
-        ? `Your ${detail.service_name || 'appointment'} on ${schedule} has been cancelled. Reason: ${reason}`
-        : `Your ${detail.service_name || 'appointment'} on ${schedule} has been cancelled by the clinic.`;
+      const schedule = detail.start_time ? formatClinicSchedule(detail.start_time) : 'your scheduled time';
+      const notifBody = reason ? `Your ${detail.service_name || 'appointment'} on ${schedule} has been cancelled. Reason: ${reason}` : `Your ${detail.service_name || 'appointment'} on ${schedule} has been cancelled by the clinic.`;
 
       try {
         const [notificationResult] = await pool.query(
@@ -1439,9 +1458,10 @@ router.patch('/:id/status', requireRole('receptionist', 'admin'), async (req, re
     await pool.query(`UPDATE appointments SET status = ? WHERE id = ?`, [status, id]);
 
     await pool.query(
-      `INSERT INTO audit_logs (user_id, action, branch_id, details)
-      VALUES (?, 'appointment_status_changed', ?, ?)`,
-      [userId, appt.branch_id, JSON.stringify({
+      `INSERT INTO audit_logs
+        (user_id, action, device_browser, log_status, branch_id, details)
+       VALUES (?, 'appointment_status_changed', ?, 'success', ?, ?)`,
+      [userId, formatAuditDeviceBrowser(req.headers['user-agent']), appt.branch_id, JSON.stringify({
         description: `${role.charAt(0).toUpperCase() + role.slice(1)} changed an appointment status from ${appt.status} to ${status}.`,
         importantDetails: `Appointment ID: ${id} | Patient ID: ${appt.patient_id} | Previous Status: ${appt.status} | New Status: ${status}`,
         appointment_id: id,
