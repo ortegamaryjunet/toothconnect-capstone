@@ -2,17 +2,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useAuth } from '../auth/AuthContext';
-import {
-  createInventoryPurchaseExpense,
-  listEquipment,
-  listInventoryItemHistory,
-  listInventoryUsageHistory,
-  listMedicines,
-  listSupplies,
-  updateEquipment,
-  updateMedicine,
-  updateSupply,
-} from '../api/inventory';
+import { createInventoryPurchaseExpense, listEquipment, listInventoryItemHistory, listInventoryUsageHistory, listMedicines, listSupplies, updateEquipment, updateMedicine, updateSupply } from '../api/inventory';
 import { getUnreadNotificationCount } from '../api/notifications';
 import api from '../api/axios';
 import AdminProfileMenu from '../components/AdminProfileMenu';
@@ -37,13 +27,7 @@ function fallback(value) {
 }
 
 function getMaximumStock(row) {
-  return Number(
-    row?.max_stock_threshold ||
-      row?.maximum_stock ||
-      row?.max_stock ||
-      row?.stock_maximum ||
-      0
-  );
+  return Number(row?.max_stock_threshold || row?.maximum_stock || row?.max_stock || row?.stock_maximum || 0);
 }
 
 function getStockPercentageValue(quantity, maxStock) {
@@ -104,6 +88,7 @@ function mapMedicineRow(row, index) {
   return {
     id: `M-${String(index + 1).padStart(4, '0')}`,
     rawId: row.id,
+    branchId: row.branch_id,
     branchName: getBranchCity(row),
     supplier: fallback(row.supplier),
     medicineName: fallback(row.medicine_name),
@@ -127,6 +112,7 @@ function mapEquipmentRow(row, index) {
   return {
     id: `EQ-${String(index + 1).padStart(4, '0')}`,
     rawId: row.id,
+    branchId: row.branch_id,
     branchName: getBranchCity(row),
     supplier: fallback(row.supplier),
     equipmentName: fallback(row.equipment_name),
@@ -153,6 +139,7 @@ function mapSupplyRow(row, index) {
   return {
     id: `S-${String(index + 1).padStart(4, '0')}`,
     rawId: row.id,
+    branchId: row.branch_id,
     branchName: getBranchCity(row),
     supplier: fallback(row.supplier),
     supplyName: fallback(row.supply_name),
@@ -175,22 +162,11 @@ function getSummaryStatus(item) {
   const quantity = Number(item?.quantity || 0);
   const threshold = Number(item?.threshold || 0);
 
-  if (
-    normalizedStatus === 'out of stock' ||
-    normalizedStatus === 'expired' ||
-    normalizedStatus === 'damaged' ||
-    normalizedStatus === 'needs repair' ||
-    quantity <= 0
-  ) {
+  if (normalizedStatus === 'out of stock' || normalizedStatus === 'expired' || normalizedStatus === 'damaged' || normalizedStatus === 'needs repair' || quantity <= 0) {
     return 'Out of Stock';
   }
 
-  if (
-    normalizedStatus === 'low stock' ||
-    normalizedStatus === 'maintenance' ||
-    normalizedStatus === 'under maintenance' ||
-    (threshold > 0 && quantity <= threshold)
-  ) {
+  if (normalizedStatus === 'low stock' || normalizedStatus === 'maintenance' || normalizedStatus === 'under maintenance' || (threshold > 0 && quantity <= threshold)) {
     return 'Low Stock';
   }
 
@@ -219,28 +195,9 @@ function getInventoryItemName(item) {
 
 const emptyExpenseInventoryRows = { medicine: [], equipment: [], supplies: [] };
 const emptyExpenseItemOptions = { medicine: [], equipment: [], supplies: [] };
-const expenseRequiredFields = [
-  'date',
-  'branchId',
-  'category',
-  'itemName',
-  'supplier',
-  'orderQuantity',
-  'pricePerItem',
-  'threshold',
-];
+const expenseRequiredFields = ['date', 'branchId', 'category', 'itemName', 'supplier', 'orderQuantity', 'pricePerItem', 'threshold'];
 const expenseCategoryLabels = { medicine: 'Dental Medicine', equipment: 'Dental Equipment', supplies: 'Dental Supplies' };
-const initialExpenseForm = {
-  date: '',
-  branchId: '',
-  category: '',
-  itemName: '',
-  supplier: '',
-  orderQuantity: '',
-  pricePerItem: '',
-  threshold: '',
-  maxStock: '',
-};
+const initialExpenseForm = { date: '', branchId: '', category: '', itemName: '', supplier: '', orderQuantity: '', pricePerItem: '', threshold: '', maxStock: '' };
 const expenseGold = '#d4af37';
 const expenseGoldDark = '#9a6b00';
 const expenseGoldSoft = '#fff8e1';
@@ -287,6 +244,8 @@ export default function InventoryPage() {
   const [showStockSummaryModal, setShowStockSummaryModal] = useState(false);
   const [showUsageHistoryModal, setShowUsageHistoryModal] = useState(false);
   const [showExpenseModal, setShowExpenseModal] = useState(false);
+  const [isAddStockMode, setIsAddStockMode] = useState(false);
+  const [expenseSuccessIsAddStock, setExpenseSuccessIsAddStock] = useState(false);
   const [showExpenseConfirmModal, setShowExpenseConfirmModal] = useState(false);
   const [showExpenseSuccessModal, setShowExpenseSuccessModal] = useState(false);
   const [showExpenseCancelConfirmModal, setShowExpenseCancelConfirmModal] = useState(false);
@@ -393,20 +352,9 @@ export default function InventoryPage() {
   const role = String(user?.role || 'ADMIN').toUpperCase();
 
   const isReceptionist = role === 'RECEPTIONIST';
-  const scopedBranchId = isReceptionist
-    ? Number(
-        user?.home_branch_id ||
-          user?.branches?.[0]?.branchId ||
-          user?.branches?.[0]?.id ||
-          0
-      ) || undefined
-    : undefined;
+  const scopedBranchId = isReceptionist ? Number(user?.home_branch_id || user?.branches?.[0]?.branchId || user?.branches?.[0]?.id || 0) || undefined : undefined;
 
-  const profileName =
-    user?.fullName ||
-    user?.name ||
-    user?.username ||
-    (isReceptionist ? 'Receptionist' : 'Admin');
+  const profileName = user?.fullName || user?.name || user?.username || (isReceptionist ? 'Receptionist' : 'Admin');
 
   const profilePosition = isReceptionist ? 'Receptionist' : 'Admin';
 
@@ -416,8 +364,7 @@ export default function InventoryPage() {
   const [supplies, setSupplies] = useState([]);
 
   const isMobile = screenWidth <= 850;
-  const isTablet =
-    !isReceptionist && screenWidth > 850 && screenWidth <= 1200;
+  const isTablet = !isReceptionist && screenWidth > 850 && screenWidth <= 1200;
   const isSmallScreen = screenWidth <= 1200;
 
   const styles = createInventoryPageStyles({
@@ -427,9 +374,7 @@ export default function InventoryPage() {
     desktopSidebarWidth: isReceptionist ? 250 : 230,
   });
 
-  const receptionistHeaderStyle = isReceptionist
-    ? { ...styles.adminProfile, textDecoration: 'none' }
-    : styles.adminProfile;
+  const receptionistHeaderStyle = isReceptionist ? { ...styles.adminProfile, textDecoration: 'none' } : styles.adminProfile;
 
   const sidebarMenus = {
     ADMIN: [
@@ -460,36 +405,9 @@ export default function InventoryPage() {
   const menuItems = sidebarMenus[role] || sidebarMenus.ADMIN;
 
   const inventoryMap = {
-    medicine: {
-      label: 'Dental Medicine',
-      title: 'Dental Medicine',
-      description: isReceptionist
-        ? 'View medicine inventory for your assigned branch.'
-        : 'View medicine inventory across clinic branches.',
-      rows: medicines,
-      colspan: isReceptionist ? 15 : 16,
-      tableMinWidth: 1760,
-    },
-    equipment: {
-      label: 'Dental Equipment',
-      title: 'Dental Equipment',
-      description: isReceptionist
-        ? 'View dental equipment details for your assigned branch.'
-        : 'View dental equipment details, warranty, and location.',
-      rows: equipment,
-      colspan: isReceptionist ? 17 : 18,
-      tableMinWidth: 2000,
-    },
-    supplies: {
-      label: 'Dental Supplies',
-      title: 'Dental Supplies',
-      description: isReceptionist
-        ? 'View supplies and availability for your assigned branch.'
-        : 'View supplies, units, and availability status.',
-      rows: supplies,
-      colspan: isReceptionist ? 13 : 14,
-      tableMinWidth: 1600,
-    },
+    medicine: { label: 'Dental Medicine', title: 'Dental Medicine', description: isReceptionist ? 'View medicine inventory for your assigned branch.' : 'View medicine inventory across clinic branches.', rows: medicines, colspan: isReceptionist ? 15 : 16, tableMinWidth: 1760 },
+    equipment: { label: 'Dental Equipment', title: 'Dental Equipment', description: isReceptionist ? 'View dental equipment details for your assigned branch.' : 'View dental equipment details, warranty, and location.', rows: equipment, colspan: isReceptionist ? 17 : 18, tableMinWidth: 2000 },
+    supplies: { label: 'Dental Supplies', title: 'Dental Supplies', description: isReceptionist ? 'View supplies and availability for your assigned branch.' : 'View supplies, units, and availability status.', rows: supplies, colspan: isReceptionist ? 13 : 14, tableMinWidth: 1600 },
   };
 
   const isSearchActive = searchValue.trim().length > 0;
@@ -1077,10 +995,7 @@ export default function InventoryPage() {
       unit: item.unit === 'N/A' ? '' : item.unit || '',
       threshold: Number.isFinite(Number(item.threshold)) ? String(Number(item.threshold)) : '',
       maxStock: Number.isFinite(Number(item.maxStock)) && Number(item.maxStock) > 0 ? String(Number(item.maxStock)) : '',
-      maintenanceStatus:
-        item.maintenanceStatus === 'N/A'
-          ? 'Available'
-          : item.maintenanceStatus || 'Available',
+      maintenanceStatus: item.maintenanceStatus === 'N/A' ? 'Available' : item.maintenanceStatus || 'Available',
     });
     setEditError('');
     setEditTouchedFields({});
@@ -1237,10 +1152,7 @@ export default function InventoryPage() {
       background: '#ffffff',
       color: '#334155',
       fontSize: 14,
-      fontFamily: 'Arial, sans-serif',
-      ...(isEditFieldInvalid(field)
-        ? { borderColor: '#dc2626', boxShadow: '0 0 0 1px #dc2626' }
-        : {}),
+      fontFamily: 'Arial, sans-serif', ...(isEditFieldInvalid(field) ? { borderColor: '#dc2626', boxShadow: '0 0 0 1px #dc2626' } : {}),
     };
   }
 
@@ -1257,15 +1169,7 @@ export default function InventoryPage() {
     if (!message) return null;
 
     return (
-      <span
-        style={{
-          color: '#dc2626',
-          fontSize: 12,
-          fontWeight: 700,
-          fontFamily: 'Arial, sans-serif',
-          lineHeight: 1.25,
-        }}
-      >
+      <span style={{ color: '#dc2626', fontSize: 12, fontWeight: 700, fontFamily: 'Arial, sans-serif', lineHeight: 1.25 }}>
         {message}
       </span>
     );
@@ -1276,14 +1180,10 @@ export default function InventoryPage() {
 
     const type = selectedInventoryItem.type;
     const thresholdValue =
-      editForm.threshold === '' || editForm.threshold === null || typeof editForm.threshold === 'undefined'
-        ? undefined
-        : Math.max(0, Number(editForm.threshold) || 0);
+      editForm.threshold === '' || editForm.threshold === null || typeof editForm.threshold === 'undefined' ? undefined : Math.max(0, Number(editForm.threshold) || 0);
 
     const maxStockValue =
-      editForm.maxStock === '' || editForm.maxStock === null || typeof editForm.maxStock === 'undefined'
-        ? undefined
-        : Math.max(0, Number(editForm.maxStock) || 0);
+      editForm.maxStock === '' || editForm.maxStock === null || typeof editForm.maxStock === 'undefined' ? undefined : Math.max(0, Number(editForm.maxStock) || 0);
 
     if (typeof maxStockValue === 'number' && maxStockValue > 0 && Number(selectedInventoryItem.quantity || 0) > maxStockValue) {
       setEditError('Maximum stock cannot be lower than the current quantity.');
@@ -1487,8 +1387,7 @@ export default function InventoryPage() {
       unit: item.unit === 'N/A' ? '' : item.unit || '',
       threshold: Number.isFinite(Number(item.threshold)) ? String(Number(item.threshold)) : '',
       maxStock: Number.isFinite(Number(item.maxStock)) && Number(item.maxStock) > 0 ? String(Number(item.maxStock)) : '',
-      maintenanceStatus:
-        item.maintenanceStatus === 'N/A' ? 'Available' : item.maintenanceStatus || 'Available',
+      maintenanceStatus: item.maintenanceStatus === 'N/A' ? 'Available' : item.maintenanceStatus || 'Available',
     });
     setEditError('');
     setEditTouchedFields({});
@@ -1500,11 +1399,33 @@ export default function InventoryPage() {
   }
 
   function openExpenseModal() {
+    setIsAddStockMode(false);
     setShowExpenseModal(true);
+  }
+
+  async function openAddStockModal(item, category) {
+    setExpenseSaveError('');
+    setExpenseStockLimitError(null);
+    setExpenseTouchedFields({});
+    setExpenseForm({
+      ...initialExpenseForm,
+      date: new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10),
+      branchId: item.branchId ? String(item.branchId) : '',
+      category,
+      itemName: category === 'medicine' ? item.medicineName : category === 'equipment' ? item.equipmentName : item.supplyName,
+      supplier: item.supplier === 'N/A' ? '' : item.supplier || '',
+      pricePerItem: Number(item.pricePerItem || 0) || '',
+      threshold: Number(item.threshold || 0) || '',
+      maxStock: Number(item.maxStock || 0) || '',
+    });
+    setIsAddStockMode(true);
+    setShowExpenseModal(true);
+    await refreshExpenseFormOptions();
   }
 
   function closeExpenseModal() {
     setShowExpenseModal(false);
+    setIsAddStockMode(false);
     setShowExpenseCancelConfirmModal(false);
     setExpenseForm(initialExpenseForm);
     setExpenseSaveError('');
@@ -1636,15 +1557,7 @@ export default function InventoryPage() {
     if (!message) return null;
 
     return (
-      <span
-        style={{
-          color: '#dc2626',
-          fontSize: 12,
-          fontWeight: 700,
-          fontFamily: 'Arial, sans-serif',
-          lineHeight: 1.25,
-        }}
-      >
+      <span style={{ color: '#dc2626', fontSize: 12, fontWeight: 700, fontFamily: 'Arial, sans-serif', lineHeight: 1.25 }}>
         {message}
       </span>
     );
@@ -1714,6 +1627,8 @@ export default function InventoryPage() {
   }
 
   async function handleConfirmExpenseSave() {
+    const isAddStockTransaction = isAddStockMode;
+    setExpenseSuccessIsAddStock(isAddStockTransaction);
     setExpenseSaving(true);
     setExpenseSaveError('');
     try {
@@ -1727,15 +1642,9 @@ export default function InventoryPage() {
         pricePerItem: expenseForm.pricePerItem,
       });
 
-      const thresholdValue =
-        expenseForm.threshold === '' || expenseForm.threshold === null || typeof expenseForm.threshold === 'undefined'
-          ? undefined
-          : Math.max(0, Number(expenseForm.threshold) || 0);
+      const thresholdValue = expenseForm.threshold === '' || expenseForm.threshold === null || typeof expenseForm.threshold === 'undefined' ? undefined : Math.max(0, Number(expenseForm.threshold) || 0);
 
-      const maxStockValue =
-        expenseForm.maxStock === '' || expenseForm.maxStock === null || typeof expenseForm.maxStock === 'undefined'
-          ? undefined
-          : Math.max(0, Number(expenseForm.maxStock) || 0);
+      const maxStockValue = expenseForm.maxStock === '' || expenseForm.maxStock === null || typeof expenseForm.maxStock === 'undefined' ? undefined : Math.max(0, Number(expenseForm.maxStock) || 0);
 
       if ((typeof thresholdValue === 'number' || typeof maxStockValue === 'number') && expenseRes?.inventory_id) {
         const inventoryId = expenseRes.inventory_id;
@@ -1821,11 +1730,7 @@ export default function InventoryPage() {
     return paginatedRows.map((item) => {
       const isHighlighted = item.rawId === highlightedRawId;
       return (
-      <tr
-        key={item.id}
-        ref={isHighlighted ? highlightedRowRef : null}
-        style={isHighlighted ? { ...styles.tableRow, background: '#fef9c3', outline: '2px solid #ca8a04', outlineOffset: '-2px', transition: 'background 0.4s' } : styles.tableRow}
-      >
+      <tr key={item.id} ref={isHighlighted ? highlightedRowRef : null} style={isHighlighted ? { ...styles.tableRow, background: '#fef9c3', outline: '2px solid #ca8a04', outlineOffset: '-2px', transition: 'background 0.4s' } : styles.tableRow}>
         <td style={styles.tableCell}>{item.id}</td>
         <td style={styles.tableCell}>{item.branchName}</td>
         <td style={styles.tableCell}>{item.supplier}</td>
@@ -1844,14 +1749,11 @@ export default function InventoryPage() {
         </td>
         <td style={styles.tableCell}>{item.dateAdded}</td>
         {!isReceptionist && (
-          <td style={styles.tableCell}>
-            <button
-              type="button"
-              style={styles.editBtn}
-              onClick={() => openEditModal(item)}
-            >
-              Edit
-            </button>
+          <td style={{ ...styles.tableCell, whiteSpace: 'nowrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+              <button type="button" onClick={() => openAddStockModal(item, 'medicine')} style={{ padding: '7px 11px', border: '1px solid #16a34a', borderRadius: 8, background: 'transparent', color: '#15803d', fontSize: 12, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}>Add Stock</button>
+              <button type="button" style={{ padding: '7px 11px', border: '1px solid #2563eb', borderRadius: 8, background: 'transparent', color: '#2563eb', fontSize: 12, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }} onClick={() => openEditModal(item)}>Edit</button>
+            </div>
           </td>
         )}
       </tr>
@@ -1863,11 +1765,7 @@ export default function InventoryPage() {
     return paginatedRows.map((item) => {
       const isHighlighted = item.rawId === highlightedRawId;
       return (
-      <tr
-        key={item.id}
-        ref={isHighlighted ? highlightedRowRef : null}
-        style={isHighlighted ? { ...styles.tableRow, background: '#fef9c3', outline: '2px solid #ca8a04', outlineOffset: '-2px', transition: 'background 0.4s' } : styles.tableRow}
-      >
+      <tr key={item.id} ref={isHighlighted ? highlightedRowRef : null} style={isHighlighted ? { ...styles.tableRow, background: '#fef9c3', outline: '2px solid #ca8a04', outlineOffset: '-2px', transition: 'background 0.4s' } : styles.tableRow}>
         <td style={styles.tableCell}>{item.id}</td>
         <td style={styles.tableCell}>{item.branchName}</td>
         <td style={styles.tableCell}>{item.supplier}</td>
@@ -1888,14 +1786,11 @@ export default function InventoryPage() {
         </td>
         <td style={styles.tableCell}>{item.dateAdded}</td>
         {!isReceptionist && (
-          <td style={styles.tableCell}>
-            <button
-              type="button"
-              style={styles.editBtn}
-              onClick={() => openEditModal(item)}
-            >
-              Edit
-            </button>
+          <td style={{ ...styles.tableCell, whiteSpace: 'nowrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+              <button type="button" onClick={() => openAddStockModal(item, 'equipment')} style={{ padding: '7px 11px', border: '1px solid #16a34a', borderRadius: 8, background: 'transparent', color: '#15803d', fontSize: 12, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}>Add Stock</button>
+              <button type="button" style={{ padding: '7px 11px', border: '1px solid #2563eb', borderRadius: 8, background: 'transparent', color: '#2563eb', fontSize: 12, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }} onClick={() => openEditModal(item)}>Edit</button>
+            </div>
           </td>
         )}
       </tr>
@@ -1907,11 +1802,7 @@ export default function InventoryPage() {
     return paginatedRows.map((item) => {
       const isHighlighted = item.rawId === highlightedRawId;
       return (
-      <tr
-        key={item.id}
-        ref={isHighlighted ? highlightedRowRef : null}
-        style={isHighlighted ? { ...styles.tableRow, background: '#fef9c3', outline: '2px solid #ca8a04', outlineOffset: '-2px', transition: 'background 0.4s' } : styles.tableRow}
-      >
+      <tr key={item.id} ref={isHighlighted ? highlightedRowRef : null} style={isHighlighted ? { ...styles.tableRow, background: '#fef9c3', outline: '2px solid #ca8a04', outlineOffset: '-2px', transition: 'background 0.4s' } : styles.tableRow}>
         <td style={styles.tableCell}>{item.id}</td>
         <td style={styles.tableCell}>{item.branchName}</td>
         <td style={styles.tableCell}>{item.supplier}</td>
@@ -1928,14 +1819,11 @@ export default function InventoryPage() {
         </td>
         <td style={styles.tableCell}>{item.dateAdded}</td>
         {!isReceptionist && (
-          <td style={styles.tableCell}>
-            <button
-              type="button"
-              style={styles.editBtn}
-              onClick={() => openEditModal(item)}
-            >
-              Edit
-            </button>
+          <td style={{ ...styles.tableCell, whiteSpace: 'nowrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+              <button type="button" onClick={() => openAddStockModal(item, 'supplies')} style={{ padding: '7px 11px', border: '1px solid #16a34a', borderRadius: 8, background: 'transparent', color: '#15803d', fontSize: 12, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}>Add Stock</button>
+              <button type="button" style={{ padding: '7px 11px', border: '1px solid #2563eb', borderRadius: 8, background: 'transparent', color: '#2563eb', fontSize: 12, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }} onClick={() => openEditModal(item)}>Edit</button>
+            </div>
           </td>
         )}
       </tr>
@@ -1953,18 +1841,11 @@ export default function InventoryPage() {
           <h3 style={styles.tableTitle}>Search Results</h3>
 
           <p style={styles.tableSubtitle}>
-            {inventoryLoading
-              ? 'Loading inventory records...'
-              : `Showing matches across medicine, equipment, and supplies${isReceptionist ? ' for your branch' : ''}.`}
+            {inventoryLoading ? 'Loading inventory records...' : `Showing matches across medicine, equipment, and supplies${isReceptionist ? ' for your branch' : ''}.`}
           </p>
 
           {inventoryError && (
-            <p
-              style={{
-                ...styles.tableSubtitle,
-                color: '#b91c1c',
-              }}
-            >
+            <p style={{ ...styles.tableSubtitle, color: '#b91c1c' }}>
               {inventoryError}
             </p>
           )}
@@ -2069,14 +1950,11 @@ export default function InventoryPage() {
                     </td>
                     <td style={styles.tableCell}>{item.dateAdded}</td>
                     {!isReceptionist && (
-                      <td style={styles.tableCell}>
-                        <button
-                          type="button"
-                          style={styles.editBtn}
-                          onClick={() => openEditModalCross(item, item._type)}
-                        >
-                          Edit
-                        </button>
+                      <td style={{ ...styles.tableCell, whiteSpace: 'nowrap' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                          <button type="button" onClick={() => openAddStockModal(item, item._type)} style={{ padding: '7px 11px', border: '1px solid #d4af37', borderRadius: 8, background: '#fff8e1', color: '#8b6508', fontSize: 12, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}>+ Add Stock</button>
+                          <button type="button" style={styles.editBtn} onClick={() => openEditModalCross(item, item._type)}>Edit</button>
+                        </div>
                       </td>
                     )}
                   </tr>
@@ -2087,35 +1965,9 @@ export default function InventoryPage() {
         </div>
 
         <div style={styles.pagination}>
-          <button
-            type="button"
-            onClick={prevCrossPage}
-            disabled={currentPages.search === 1}
-            style={{
-              ...styles.pageBtn,
-              ...styles.prevPageBtn,
-              ...(currentPages.search === 1 ? styles.pageBtnDisabled : {}),
-            }}
-          >
-            Previous
-          </button>
-          <span style={styles.pageInfo}>
-            {crossCategoryResults.length === 0
-              ? 'Page 0 of 0'
-              : `Page ${currentPages.search} of ${searchTotalPages}`}
-          </span>
-          <button
-            type="button"
-            onClick={nextCrossPage}
-            disabled={currentPages.search >= searchTotalPages}
-            style={{
-              ...styles.pageBtn,
-              ...styles.nextPageBtn,
-              ...(currentPages.search >= searchTotalPages ? styles.pageBtnDisabled : {}),
-            }}
-          >
-            Next
-          </button>
+          <button type="button" onClick={prevCrossPage} disabled={currentPages.search === 1} style={{ ...styles.pageBtn, ...styles.prevPageBtn, ...(currentPages.search === 1 ? styles.pageBtnDisabled : {}) }}>Previous</button>
+          <span style={styles.pageInfo}>{crossCategoryResults.length === 0 ? 'Page 0 of 0' : `Page ${currentPages.search} of ${searchTotalPages}`}</span>
+          <button type="button" onClick={nextCrossPage} disabled={currentPages.search >= searchTotalPages} style={{ ...styles.pageBtn, ...styles.nextPageBtn, ...(currentPages.search >= searchTotalPages ? styles.pageBtnDisabled : {}) }}>Next</button>
         </div>
       </>
     );
@@ -2232,68 +2084,32 @@ export default function InventoryPage() {
       <>
         <label style={styles.formGroup}>
           <span style={editLabelStyle}>Item Name</span>
-          <input
-            type="text"
-            value={getInventoryItemName(selectedInventoryItem)}
-            readOnly
-            style={readOnlyFieldStyle}
-            aria-readonly="true"
-          />
+          <input type="text" value={getInventoryItemName(selectedInventoryItem)} readOnly style={readOnlyFieldStyle} aria-readonly="true" />
         </label>
-
+        
         <label style={styles.formGroup}>
           <span style={editLabelStyle}>Branch</span>
-          <input
-            type="text"
-            value={selectedInventoryItem.branchName || 'N/A'}
-            readOnly
-            style={readOnlyFieldStyle}
-            aria-readonly="true"
-          />
+          <input type="text" value={selectedInventoryItem.branchName || 'N/A'} readOnly style={readOnlyFieldStyle} aria-readonly="true" />
         </label>
 
         <label style={styles.formGroup}>
           <span style={editLabelStyle}>Supplier</span>
-          <input
-            type="text"
-            value={selectedInventoryItem.supplier || 'N/A'}
-            readOnly
-            style={readOnlyFieldStyle}
-            aria-readonly="true"
-          />
+          <input type="text" value={selectedInventoryItem.supplier || 'N/A'} readOnly style={readOnlyFieldStyle} aria-readonly="true" />
         </label>
 
         <label style={styles.formGroup}>
           <span style={editLabelStyle}>Quantity</span>
-          <input
-            type="text"
-            value={String(selectedInventoryItem.quantity ?? 0)}
-            readOnly
-            style={readOnlyFieldStyle}
-            aria-readonly="true"
-          />
+          <input type="text" value={String(selectedInventoryItem.quantity ?? 0)} readOnly style={readOnlyFieldStyle} aria-readonly="true" />
         </label>
-
+        
         <label style={styles.formGroup}>
           <span style={editLabelStyle}>Price per Item</span>
-          <input
-            type="text"
-            value={formatPeso(selectedInventoryItem.pricePerItem || 0)}
-            readOnly
-            style={readOnlyFieldStyle}
-            aria-readonly="true"
-          />
+          <input type="text" value={formatPeso(selectedInventoryItem.pricePerItem || 0)} readOnly style={readOnlyFieldStyle} aria-readonly="true" />
         </label>
-
+        
         <label style={styles.formGroup}>
           <span style={editLabelStyle}>Date Added</span>
-          <input
-            type="text"
-            value={selectedInventoryItem.dateAdded || 'N/A'}
-            readOnly
-            style={readOnlyFieldStyle}
-            aria-readonly="true"
-          />
+          <input type="text" value={selectedInventoryItem.dateAdded || 'N/A'} readOnly style={readOnlyFieldStyle} aria-readonly="true" />
         </label>
       </>
     );
@@ -2312,148 +2128,61 @@ export default function InventoryPage() {
 
             <label style={styles.formGroup}>
               {renderEditRequiredLabel('Brand')}
-              <input
-                type="text"
-                value={editForm.brand}
-                onChange={(event) =>
-                  handleEditFormChange('brand', event.target.value)
-                }
-                onBlur={() => handleEditFieldBlur('brand')}
-                style={getEditFieldStyle('brand')}
-              />
+              <input type="text" value={editForm.brand} onChange={(event) => handleEditFormChange('brand', event.target.value)} onBlur={() => handleEditFieldBlur('brand')} style={getEditFieldStyle('brand')} />
               {renderEditFieldError('brand')}
             </label>
-
+            
             <label style={styles.formGroup}>
               {renderEditRequiredLabel('Category')}
-              <input
-                type="text"
-                value={editForm.category}
-                onChange={(event) =>
-                  handleEditFormChange('category', event.target.value)
-                }
-                onBlur={() => handleEditFieldBlur('category')}
-                style={getEditFieldStyle('category')}
-              />
+              <input type="text" value={editForm.category} onChange={(event) => handleEditFormChange('category', event.target.value)} onBlur={() => handleEditFieldBlur('category')} style={getEditFieldStyle('category')} />
               {renderEditFieldError('category')}
             </label>
-
+            
             <label style={styles.formGroup}>
               {renderEditRequiredLabel('Model Number')}
-              <input
-                type="text"
-                value={editForm.modelNumber}
-                onChange={(event) =>
-                  handleEditFormChange('modelNumber', event.target.value)
-                }
-                onBlur={() => handleEditFieldBlur('modelNumber')}
-                style={getEditFieldStyle('modelNumber')}
-              />
+              <input type="text" value={editForm.modelNumber} onChange={(event) => handleEditFormChange('modelNumber', event.target.value)} onBlur={() => handleEditFieldBlur('modelNumber')} style={getEditFieldStyle('modelNumber')} />
               {renderEditFieldError('modelNumber')}
             </label>
-
+            
             <label style={styles.formGroup}>
               {renderEditRequiredLabel('Serial Number')}
-              <input
-                type="text"
-                value={editForm.serialNumber}
-                onChange={(event) =>
-                  handleEditFormChange('serialNumber', event.target.value)
-                }
-                onBlur={() => handleEditFieldBlur('serialNumber')}
-                style={getEditFieldStyle('serialNumber')}
-              />
+              <input type="text" value={editForm.serialNumber} onChange={(event) => handleEditFormChange('serialNumber', event.target.value)} onBlur={() => handleEditFieldBlur('serialNumber')} style={getEditFieldStyle('serialNumber')} />
               {renderEditFieldError('serialNumber')}
             </label>
-
+            
             <label style={styles.formGroup}>
               {renderEditRequiredLabel('Purchase Date')}
-              <input
-                type="date"
-                value={editForm.purchaseDate}
-                onChange={(event) =>
-                  handleEditFormChange('purchaseDate', event.target.value)
-                }
-                onBlur={() => handleEditFieldBlur('purchaseDate')}
-                style={getEditFieldStyle('purchaseDate')}
-              />
+              <input type="date" value={editForm.purchaseDate} onChange={(event) => handleEditFormChange('purchaseDate', event.target.value)} onBlur={() => handleEditFieldBlur('purchaseDate')} style={getEditFieldStyle('purchaseDate')} />
               {renderEditFieldError('purchaseDate')}
             </label>
-
+            
             <label style={styles.formGroup}>
               {renderEditRequiredLabel('Warranty Date')}
-              <input
-                type="date"
-                value={editForm.warrantyDate}
-                onChange={(event) =>
-                  handleEditFormChange('warrantyDate', event.target.value)
-                }
-                onBlur={() => handleEditFieldBlur('warrantyDate')}
-                style={getEditFieldStyle('warrantyDate')}
-              />
+              <input type="date" value={editForm.warrantyDate} onChange={(event) => handleEditFormChange('warrantyDate', event.target.value)} onBlur={() => handleEditFieldBlur('warrantyDate')} style={getEditFieldStyle('warrantyDate')} />
               {renderEditFieldError('warrantyDate')}
             </label>
-
+            
             <label style={styles.formGroup}>
               {renderEditRequiredLabel('Location')}
-              <input
-                type="text"
-                value={editForm.location}
-                onChange={(event) =>
-                  handleEditFormChange('location', event.target.value)
-                }
-                onBlur={() => handleEditFieldBlur('location')}
-                style={getEditFieldStyle('location')}
-              />
+              <input type="text" value={editForm.location} onChange={(event) => handleEditFormChange('location', event.target.value)} onBlur={() => handleEditFieldBlur('location')} style={getEditFieldStyle('location')} />
               {renderEditFieldError('location')}
             </label>
-
+            
             <label style={styles.formGroup}>
               {renderEditRequiredLabel('Critical Stock Level')}
-              <input
-                type="number"
-                inputMode="numeric"
-                min="0"
-                step="1"
-                value={editForm.threshold}
-                onChange={(event) =>
-                  handleEditFormChange('threshold', event.target.value)
-                }
-                onBlur={() => handleEditFieldBlur('threshold')}
-                onWheel={(event) => event.currentTarget.blur()}
-                style={getEditFieldStyle('threshold')}
-              />
+              <input type="number" inputMode="numeric" min="0" step="1" value={editForm.threshold} onChange={(event) => handleEditFormChange('threshold', event.target.value)} onBlur={() => handleEditFieldBlur('threshold')} onWheel={(event) => event.currentTarget.blur()} style={getEditFieldStyle('threshold')} />
               {renderEditFieldError('threshold')}
             </label>
-
+            
             <label style={styles.formGroup}>
               <span style={editLabelStyle}>Maximum Stock</span>
-              <input
-                type="number"
-                inputMode="numeric"
-                min="0"
-                step="1"
-                value={editForm.maxStock}
-                onChange={(event) =>
-                  handleEditFormChange('maxStock', event.target.value)
-                }
-                onBlur={() => handleEditFieldBlur('maxStock')}
-                onWheel={(event) => event.currentTarget.blur()}
-                style={getEditFieldStyle('maxStock')}
-              />
+              <input type="number" inputMode="numeric" min="0" step="1" value={editForm.maxStock} onChange={(event) => handleEditFormChange('maxStock', event.target.value)} onBlur={() => handleEditFieldBlur('maxStock')} onWheel={(event) => event.currentTarget.blur()} style={getEditFieldStyle('maxStock')} />
               {renderEditFieldError('maxStock')}
             </label>
-
+            
             <label style={styles.formGroup}>
               {renderEditRequiredLabel('Maintenance Status')}
-              <select
-                value={editForm.maintenanceStatus}
-                onChange={(event) =>
-                  handleEditFormChange('maintenanceStatus', event.target.value)
-                }
-                onBlur={() => handleEditFieldBlur('maintenanceStatus')}
-                style={getEditFieldStyle('maintenanceStatus')}
-              >
+              <select value={editForm.maintenanceStatus} onChange={(event) => handleEditFormChange('maintenanceStatus', event.target.value)} onBlur={() => handleEditFieldBlur('maintenanceStatus')} style={getEditFieldStyle('maintenanceStatus')}>
                 <option value="Available">Available</option>
                 <option value="Under Maintenance">Under Maintenance</option>
                 <option value="Needs Repair">Needs Repair</option>
@@ -2462,20 +2191,12 @@ export default function InventoryPage() {
               {renderEditFieldError('maintenanceStatus')}
             </label>
           </div>
-
-          {renderExpenseManagedNote()}
-
-          {editError && (
-            <p
-              style={{
-                ...styles.helperText,
-                background: '#fef2f2',
-                color: '#b91c1c',
-              }}
-            >
-              {editError}
-            </p>
-          )}
+            {renderExpenseManagedNote()}
+            {editError && (
+              <p style={{ ...styles.helperText, background: '#fef2f2', color: '#b91c1c' }}>
+                {editError}
+              </p>
+            )}
         </>
       );
     }
@@ -2485,96 +2206,41 @@ export default function InventoryPage() {
         <>
           <div style={styles.formGrid}>
             {renderExpenseManagedFields()}
-
+            
             <label style={styles.formGroup}>
               {renderEditRequiredLabel('Brand')}
-              <input
-                type="text"
-                value={editForm.brand}
-                onChange={(event) =>
-                  handleEditFormChange('brand', event.target.value)
-                }
-                onBlur={() => handleEditFieldBlur('brand')}
-                style={getEditFieldStyle('brand')}
-              />
+              <input type="text" value={editForm.brand} onChange={(event) => handleEditFormChange('brand', event.target.value)} onBlur={() => handleEditFieldBlur('brand')} style={getEditFieldStyle('brand')} />
               {renderEditFieldError('brand')}
             </label>
-
+            
             <label style={styles.formGroup}>
               {renderEditRequiredLabel('Category')}
-              <input
-                type="text"
-                value={editForm.category}
-                onChange={(event) =>
-                  handleEditFormChange('category', event.target.value)
-                }
-                onBlur={() => handleEditFieldBlur('category')}
-                style={getEditFieldStyle('category')}
-              />
+              <input type="text" value={editForm.category} onChange={(event) => handleEditFormChange('category', event.target.value)} onBlur={() => handleEditFieldBlur('category')} style={getEditFieldStyle('category')} />
               {renderEditFieldError('category')}
             </label>
-
+            
             <label style={styles.formGroup}>
               {renderEditRequiredLabel('Unit')}
-              <input
-                type="text"
-                value={editForm.unit}
-                onChange={(event) =>
-                  handleEditFormChange('unit', event.target.value)
-                }
-                onBlur={() => handleEditFieldBlur('unit')}
-                style={getEditFieldStyle('unit')}
-              />
+              <input type="text" value={editForm.unit} onChange={(event) => handleEditFormChange('unit', event.target.value)} onBlur={() => handleEditFieldBlur('unit')} style={getEditFieldStyle('unit')} />
               {renderEditFieldError('unit')}
             </label>
-
+            
             <label style={styles.formGroup}>
               {renderEditRequiredLabel('Critical Stock Level')}
-              <input
-                type="number"
-                inputMode="numeric"
-                min="0"
-                step="1"
-                value={editForm.threshold}
-                onChange={(event) =>
-                  handleEditFormChange('threshold', event.target.value)
-                }
-                onBlur={() => handleEditFieldBlur('threshold')}
-                onWheel={(event) => event.currentTarget.blur()}
-                style={getEditFieldStyle('threshold')}
-              />
+              <input type="number" inputMode="numeric" min="0" step="1" value={editForm.threshold} onChange={(event) => handleEditFormChange('threshold', event.target.value)} onBlur={() => handleEditFieldBlur('threshold')} onWheel={(event) => event.currentTarget.blur()} style={getEditFieldStyle('threshold')} />
               {renderEditFieldError('threshold')}
             </label>
-
+            
             <label style={styles.formGroup}>
               <span style={editLabelStyle}>Maximum Stock</span>
-              <input
-                type="number"
-                inputMode="numeric"
-                min="0"
-                step="1"
-                value={editForm.maxStock}
-                onChange={(event) =>
-                  handleEditFormChange('maxStock', event.target.value)
-                }
-                onBlur={() => handleEditFieldBlur('maxStock')}
-                onWheel={(event) => event.currentTarget.blur()}
-                style={getEditFieldStyle('maxStock')}
-              />
+              <input type="number" inputMode="numeric" min="0" step="1" value={editForm.maxStock} onChange={(event) => handleEditFormChange('maxStock', event.target.value)} onBlur={() => handleEditFieldBlur('maxStock')} onWheel={(event) => event.currentTarget.blur()} style={getEditFieldStyle('maxStock')} />
               {renderEditFieldError('maxStock')}
             </label>
           </div>
-
+          
           {renderExpenseManagedNote()}
-
           {editError && (
-            <p
-              style={{
-                ...styles.helperText,
-                background: '#fef2f2',
-                color: '#b91c1c',
-              }}
-            >
+            <p style={{ ...styles.helperText, background: '#fef2f2', color: '#b91c1c' }}>
               {editError}
             </p>
           )}
@@ -2586,144 +2252,56 @@ export default function InventoryPage() {
       <>
         <div style={styles.formGrid}>
           {renderExpenseManagedFields()}
-
           {selectedInventoryItem.type === 'medicine' && (
             <>
               <label style={styles.formGroup}>
                 {renderEditRequiredLabel('Generic Name')}
-                <input
-                  type="text"
-                  value={editForm.genericName}
-                  onChange={(event) =>
-                    handleEditFormChange('genericName', event.target.value)
-                  }
-                  onBlur={() => handleEditFieldBlur('genericName')}
-                  style={getEditFieldStyle('genericName')}
-                />
+                <input type="text" value={editForm.genericName} onChange={(event) => handleEditFormChange('genericName', event.target.value)} onBlur={() => handleEditFieldBlur('genericName')} style={getEditFieldStyle('genericName')} />
                 {renderEditFieldError('genericName')}
               </label>
-
               <label style={styles.formGroup}>
                 {renderEditRequiredLabel('Form')}
-                <input
-                  type="text"
-                  value={editForm.form}
-                  onChange={(event) =>
-                    handleEditFormChange('form', event.target.value)
-                  }
-                  onBlur={() => handleEditFieldBlur('form')}
-                  style={getEditFieldStyle('form')}
-                />
+                <input type="text" value={editForm.form} onChange={(event) => handleEditFormChange('form', event.target.value)} onBlur={() => handleEditFieldBlur('form')} style={getEditFieldStyle('form')} />
                 {renderEditFieldError('form')}
               </label>
-
               <label style={styles.formGroup}>
                 {renderEditRequiredLabel('Dosage')}
-                <input
-                  type="text"
-                  value={editForm.dosage}
-                  onChange={(event) =>
-                    handleEditFormChange('dosage', event.target.value)
-                  }
-                  onBlur={() => handleEditFieldBlur('dosage')}
-                  style={getEditFieldStyle('dosage')}
-                />
+                <input type="text" value={editForm.dosage} onChange={(event) => handleEditFormChange('dosage', event.target.value)} onBlur={() => handleEditFieldBlur('dosage')} style={getEditFieldStyle('dosage')} />
                 {renderEditFieldError('dosage')}
               </label>
             </>
           )}
-
           {selectedInventoryItem.type === 'supplies' && (
             <label style={styles.formGroup}>
               {renderEditRequiredLabel('Brand')}
-              <input
-                type="text"
-                value={editForm.brand}
-                onChange={(event) =>
-                  handleEditFormChange('brand', event.target.value)
-                }
-                onBlur={() => handleEditFieldBlur('brand')}
-                style={getEditFieldStyle('brand')}
-              />
+              <input type="text" value={editForm.brand} onChange={(event) => handleEditFormChange('brand', event.target.value)} onBlur={() => handleEditFieldBlur('brand')} style={getEditFieldStyle('brand')} />
               {renderEditFieldError('brand')}
             </label>
           )}
-
           <label style={styles.formGroup}>
             {renderEditRequiredLabel('Category')}
-            <input
-              type="text"
-              value={editForm.category}
-              onChange={(event) =>
-                handleEditFormChange('category', event.target.value)
-              }
-              onBlur={() => handleEditFieldBlur('category')}
-              style={getEditFieldStyle('category')}
-            />
+            <input type="text" value={editForm.category} onChange={(event) => handleEditFormChange('category', event.target.value)} onBlur={() => handleEditFieldBlur('category')} style={getEditFieldStyle('category')} />
             {renderEditFieldError('category')}
           </label>
-
           <label style={styles.formGroup}>
             {renderEditRequiredLabel('Critical Stock Level')}
-            <input
-              type="number"
-              inputMode="numeric"
-              min="0"
-              step="1"
-              value={editForm.threshold}
-              onChange={(event) =>
-                handleEditFormChange('threshold', event.target.value)
-              }
-              onBlur={() => handleEditFieldBlur('threshold')}
-              style={getEditFieldStyle('threshold')}
-            />
+            <input type="number" inputMode="numeric" min="0" step="1" value={editForm.threshold} onChange={(event) => handleEditFormChange('threshold', event.target.value)} onBlur={() => handleEditFieldBlur('threshold')} style={getEditFieldStyle('threshold')} />
             {renderEditFieldError('threshold')}
           </label>
-
           <label style={styles.formGroup}>
             <span style={editLabelStyle}>Maximum Stock</span>
-            <input
-              type="number"
-              inputMode="numeric"
-              min="0"
-              step="1"
-              value={editForm.maxStock}
-              onChange={(event) =>
-                handleEditFormChange('maxStock', event.target.value)
-              }
-              onBlur={() => handleEditFieldBlur('maxStock')}
-              onWheel={(event) => event.currentTarget.blur()}
-              style={getEditFieldStyle('maxStock')}
-            />
+            <input type="number" inputMode="numeric" min="0" step="1" value={editForm.maxStock} onChange={(event) => handleEditFormChange('maxStock', event.target.value)} onBlur={() => handleEditFieldBlur('maxStock')} onWheel={(event) => event.currentTarget.blur()} style={getEditFieldStyle('maxStock')} />
             {renderEditFieldError('maxStock')}
           </label>
-
           <label style={styles.formGroup}>
             {renderEditRequiredLabel('Unit')}
-            <input
-              type="text"
-              value={editForm.unit}
-              onChange={(event) =>
-                handleEditFormChange('unit', event.target.value)
-              }
-              onBlur={() => handleEditFieldBlur('unit')}
-              style={getEditFieldStyle('unit')}
-            />
+            <input type="text" value={editForm.unit} onChange={(event) => handleEditFormChange('unit', event.target.value)} onBlur={() => handleEditFieldBlur('unit')} style={getEditFieldStyle('unit')} />
             {renderEditFieldError('unit')}
           </label>
-
         </div>
-
         {renderExpenseManagedNote()}
-
         {editError && (
-          <p
-            style={{
-              ...styles.helperText,
-              background: '#fef2f2',
-              color: '#b91c1c',
-            }}
-          >
+          <p style={{ ...styles.helperText, background: '#fef2f2', color: '#b91c1c' }}>
             {editError}
           </p>
         )}
@@ -2836,22 +2414,11 @@ export default function InventoryPage() {
         <nav style={styles.menu}>
           {menuItems.map((item) => {
             const isActive = location.pathname === item.path;
-
             return (
-              <Link
-                key={item.path}
-                to={item.path}
-                style={{
-                  ...styles.menuItem,
-                  ...(isActive ? styles.menuItemActive : {}),
-                }}
-              >
+              <Link key={item.path} to={item.path} style={{ ...styles.menuItem, ...(isActive ? styles.menuItemActive : {}) }}>
                 <i className={item.icon} style={styles.menuItemIcon}></i>
                 <span style={styles.menuItemText}>{item.label}</span>
-
-                {item.badge > 0 && (
-                  <span style={styles.notificationBadge}>{item.badge}</span>
-                )}
+                {item.badge > 0 && <span style={styles.notificationBadge}>{item.badge}</span>}
               </Link>
             );
           })}
@@ -2859,16 +2426,8 @@ export default function InventoryPage() {
 
         <div style={styles.logoutSection}>
           <div style={styles.dropdownDivider}></div>
-
-          <button
-            type="button"
-            style={{ ...styles.menuItem, ...styles.logoutItem, width: '100%' }}
-            onClick={openLogoutModal}
-          >
-            <i
-              className="fi fi-rr-sign-out-alt"
-              style={styles.menuItemIcon}
-            ></i>
+          <button type="button" style={{ ...styles.menuItem, ...styles.logoutItem, width: '100%' }} onClick={openLogoutModal}>
+            <i className="fi fi-rr-sign-out-alt" style={styles.menuItemIcon}></i>
             <span style={styles.menuItemText}>Logout</span>
           </button>
         </div>
@@ -2882,7 +2441,6 @@ export default function InventoryPage() {
                 <div style={styles.avatar}>
                   <i className="fi fi-rr-user" style={styles.avatarIcon}></i>
                 </div>
-
                 <div style={styles.adminInfo}>
                   <div style={styles.adminName}>{profileName}</div>
                   <div style={styles.adminPosition}>{profilePosition}</div>
@@ -2893,89 +2451,35 @@ export default function InventoryPage() {
             )}
           </div>
         </header>
-
         <main style={styles.mainContent}>
           <section style={styles.heroSection}>
             <div style={styles.heroContent}>
               <span style={styles.heroBadge}>Inventory Overview</span>
-
-              <h2 style={styles.heroTitle}>
-                Monitor clinic inventory, stock availability, and equipment
-                records.
-              </h2>
-
-              <p style={styles.heroText}>
-                Manage medicines, supplies, and dental equipment while tracking
-                inventory status and clinic stock activity.
-              </p>
+              <h2 style={styles.heroTitle}>Monitor clinic inventory, stock availability, and equipment records.</h2>
+              <p style={styles.heroText}>Manage medicines, supplies, and dental equipment while tracking inventory status and clinic stock activity.</p>
             </div>
-
             <div style={styles.heroIconBox}>
               <i className="fi fi-rr-boxes" style={styles.heroIcon}></i>
             </div>
           </section>
 
           <section style={styles.tabCard}>
-            <button
-              type="button"
-              onClick={() => handleTabChange('medicine')}
-              style={{
-                ...styles.tabBtn,
-                ...(activeTab === 'medicine' ? styles.tabBtnActive : {}),
-              }}
-            >
-              Dental Medicine
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleTabChange('equipment')}
-              style={{
-                ...styles.tabBtn,
-                ...(activeTab === 'equipment' ? styles.tabBtnActive : {}),
-              }}
-            >
-              Dental Equipment
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleTabChange('supplies')}
-              style={{
-                ...styles.tabBtn,
-                ...(activeTab === 'supplies' ? styles.tabBtnActive : {}),
-              }}
-            >
-              Dental Supplies
-            </button>
+            <button type="button" onClick={() => handleTabChange('medicine')} style={{ ...styles.tabBtn, ...(activeTab === 'medicine' ? styles.tabBtnActive : {}) }}>Dental Medicine</button>
+            <button type="button" onClick={() => handleTabChange('equipment')} style={{ ...styles.tabBtn, ...(activeTab === 'equipment' ? styles.tabBtnActive : {}) }}>Dental Equipment</button>
+            <button type="button" onClick={() => handleTabChange('supplies')} style={{ ...styles.tabBtn, ...(activeTab === 'supplies' ? styles.tabBtnActive : {}) }}>Dental Supplies</button>
           </section>
 
           <section style={styles.filterCard}>
             <div style={styles.searchFilterRow}>
               <div style={styles.searchBox}>
                 <i className="fi fi-rr-search" style={styles.searchIcon}></i>
-
-                <input
-                  type="text"
-                  placeholder={`Search ${inventoryMap[activeTab].label.toLowerCase()}`}
-                  value={searchValue}
-                  onChange={(event) => setSearchValue(event.target.value)}
-                  style={styles.searchInput}
-                />
+                <input type="text" placeholder={`Search ${inventoryMap[activeTab].label.toLowerCase()}`} value={searchValue} onChange={(event) => setSearchValue(event.target.value)} style={styles.searchInput} />
               </div>
 
               <div style={styles.inventoryFilterControls}>
                 <div style={styles.inventoryFilterGroup}>
                   <label style={styles.inventoryFilterLabel}>Status</label>
-                  <select
-                    value={stockStatusFilter}
-                    onChange={(event) => {
-                      setStockStatusFilter(event.target.value);
-                      resetInventoryFilterPages();
-                    }}
-                    style={styles.inventoryFilterSelect}
-                    aria-label="Filter inventory by stock status"
-                  >
+                  <select value={stockStatusFilter} onChange={(event) => { setStockStatusFilter(event.target.value); resetInventoryFilterPages(); }} style={styles.inventoryFilterSelect} aria-label="Filter inventory by stock status">
                     <option value="">All</option>
                     <option value="in_stock">In Stock</option>
                     <option value="low_stock">Low Stock</option>
@@ -2985,29 +2489,15 @@ export default function InventoryPage() {
 
                 <div style={styles.inventoryFilterGroup}>
                   <label style={styles.inventoryFilterLabel}>From</label>
-                  <input
-                    type="date"
-                    value={dateAddedFromFilter}
-                    onChange={(event) => handleDateAddedFromChange(event.target.value)}
-                    style={styles.inventoryFilterInput}
-                    aria-label="Filter inventory date added from"
-                  />
+                  <input type="date" value={dateAddedFromFilter} onChange={(event) => handleDateAddedFromChange(event.target.value)} style={styles.inventoryFilterInput} aria-label="Filter inventory date added from" />
                 </div>
 
                 <div style={styles.inventoryFilterGroup}>
                   <label style={styles.inventoryFilterLabel}>To</label>
-                  <input
-                    type="date"
-                    value={dateAddedToFilter}
-                    min={dateAddedFromFilter || undefined}
-                    onChange={(event) => handleDateAddedToChange(event.target.value)}
-                    style={styles.inventoryFilterInput}
-                    aria-label="Filter inventory date added to"
-                  />
+                  <input type="date" value={dateAddedToFilter} min={dateAddedFromFilter || undefined} onChange={(event) => handleDateAddedToChange(event.target.value)} style={styles.inventoryFilterInput} aria-label="Filter inventory date added to" />
                 </div>
               </div>
             </div>
-
           </section>
 
           <section style={styles.tableCard}>
@@ -3016,85 +2506,28 @@ export default function InventoryPage() {
                 <div style={styles.tableHeaderRow}>
                   <div>
                     <h3 style={styles.tableTitle}>{inventoryMap[activeTab].title}</h3>
-                    <p style={styles.tableSubtitle}>
-                      {inventoryLoading
-                        ? 'Loading inventory records...'
-                        : inventoryMap[activeTab].description}
-                    </p>
-                    {inventoryError && (
-                      <p style={{ ...styles.tableSubtitle, color: '#b91c1c' }}>
-                        {inventoryError}
-                      </p>
-                    )}
+                    <p style={styles.tableSubtitle}>{inventoryLoading ? 'Loading inventory records...' : inventoryMap[activeTab].description}</p>
+                    {inventoryError && <p style={{ ...styles.tableSubtitle, color: '#b91c1c' }}>{inventoryError}</p>}
                   </div>
 
                   <div style={styles.tableButtonGroup}>
-                    {!isReceptionist && (
-                      <button type="button" style={styles.stockSummaryBtn} onClick={openExpenseModal}>
-                        Expense Input
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      style={styles.stockSummaryBtn}
-                      onClick={openUsageHistoryModal}
-                    >
-                      View Usage History
-                    </button>
-                    <button
-                      type="button"
-                      style={styles.stockSummaryBtn}
-                      onClick={openStockSummaryModal}
-                    >
-                      View Stock Summary
-                    </button>
+                    {!isReceptionist && <button type="button" style={styles.stockSummaryBtn} onClick={openExpenseModal}>Expense Input</button>}
+                    <button type="button" style={styles.stockSummaryBtn} onClick={openUsageHistoryModal}>View Usage History</button>
+                    <button type="button" style={styles.stockSummaryBtn} onClick={openStockSummaryModal}>View Stock Summary</button>
                   </div>
                 </div>
 
                 <div style={styles.tableWrapper}>
-                  <table
-                    style={{
-                      ...styles.inventoryTable,
-                      minWidth: inventoryMap[activeTab].tableMinWidth,
-                    }}
-                  >
+                  <table style={{ ...styles.inventoryTable, minWidth: inventoryMap[activeTab].tableMinWidth }}>
                     <thead>{renderTableHead()}</thead>
                     <tbody>{renderTableBody()}</tbody>
                   </table>
                 </div>
-
+                
                 <div style={styles.pagination}>
-                  <button
-                    type="button"
-                    onClick={prevPage}
-                    disabled={currentPage === 1}
-                    style={{
-                      ...styles.pageBtn,
-                      ...styles.prevPageBtn,
-                      ...(currentPage === 1 ? styles.pageBtnDisabled : {}),
-                    }}
-                  >
-                    Previous
-                  </button>
-
-                  <span style={styles.pageInfo}>
-                    {filteredRows.length === 0
-                      ? 'Page 0 of 0'
-                      : `Page ${currentPage} of ${totalPages}`}
-                  </span>
-
-                  <button
-                    type="button"
-                    onClick={nextPage}
-                    disabled={currentPage >= totalPages}
-                    style={{
-                      ...styles.pageBtn,
-                      ...styles.nextPageBtn,
-                      ...(currentPage >= totalPages ? styles.pageBtnDisabled : {}),
-                    }}
-                  >
-                    Next
-                  </button>
+                  <button type="button" onClick={prevPage} disabled={currentPage === 1} style={{ ...styles.pageBtn, ...styles.prevPageBtn, ...(currentPage === 1 ? styles.pageBtnDisabled : {}) }}>Previous</button>
+                  <span style={styles.pageInfo}>{filteredRows.length === 0 ? 'Page 0 of 0' : `Page ${currentPage} of ${totalPages}`}</span>
+                  <button type="button" onClick={nextPage} disabled={currentPage >= totalPages} style={{ ...styles.pageBtn, ...styles.nextPageBtn, ...(currentPage >= totalPages ? styles.pageBtnDisabled : {}) }}>Next</button>
                 </div>
               </>
             )}
@@ -3108,120 +2541,38 @@ export default function InventoryPage() {
             <div style={styles.stockSummaryModalHeader}>
               <div>
                 <h2 style={styles.stockSummaryModalTitle}>Stock Summary</h2>
-                <p style={styles.stockSummaryModalText}>
-                  {isReceptionist
-                    ? 'Branch inventory summary for the logged-in receptionist.'
-                    : 'Clinic-wide inventory summary across all branches.'}
-                </p>
+                <p style={styles.stockSummaryModalText}>{isReceptionist ? 'Branch inventory summary for the logged-in receptionist.' : 'Clinic-wide inventory summary across all branches.'}</p>
               </div>
-
-              <button
-                type="button"
-                onClick={closeStockSummaryModal}
-                style={styles.closeBtn}
-              >
-                X
-              </button>
+              <button type="button" onClick={closeStockSummaryModal} style={styles.closeBtn}>X</button>
             </div>
 
             <div style={styles.stockSummaryGrid}>
               <div style={{ ...styles.stockMetricCard, ...styles.stockMetricGreen }}>
                 <span style={styles.stockMetricLabel}>Total Quantity</span>
-                <strong style={{ ...styles.stockMetricValue, color: '#059669' }}>
-                  {stockSummary.totalQuantity}
-                </strong>
+                <strong style={{ ...styles.stockMetricValue, color: '#059669' }}>{stockSummary.totalQuantity}</strong>
               </div>
 
-              <div
-                style={{
-                  ...styles.stockMetricCard,
-                  ...styles.stockMetricBlue,
-                  ...styles.stockMetricClickable,
-                  ...(stockStatusFilter ? {} : styles.stockMetricSelected),
-                }}
-                role="button"
-                tabIndex={0}
-                onClick={() => {
-                  setStockStatusFilter('');
-                  setCurrentPages((prev) => ({ ...prev, medicine: 1, equipment: 1, supplies: 1, search: 1 }));
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
-                    setStockStatusFilter('');
-                    setCurrentPages((prev) => ({ ...prev, medicine: 1, equipment: 1, supplies: 1, search: 1 }));
-                  }
-                }}
-              >
+              <div style={{ ...styles.stockMetricCard, ...styles.stockMetricBlue, ...styles.stockMetricClickable, ...(stockStatusFilter ? {} : styles.stockMetricSelected) }} role="button" tabIndex={0} onClick={() => { setStockStatusFilter(''); setCurrentPages((prev) => ({ ...prev, medicine: 1, equipment: 1, supplies: 1, search: 1 })); }} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setStockStatusFilter(''); setCurrentPages((prev) => ({ ...prev, medicine: 1, equipment: 1, supplies: 1, search: 1 })); } }}>
                 <span style={styles.stockMetricLabel}>Total Items</span>
-                <strong style={{ ...styles.stockMetricValue, color: '#1d4ed8' }}>
-                  {stockSummary.totalItems}
-                </strong>
+                <strong style={{ ...styles.stockMetricValue, color: '#1d4ed8' }}>{stockSummary.totalItems}</strong>
               </div>
 
-              <div
-                style={{
-                  ...styles.stockMetricCard,
-                  ...styles.stockMetricOrange,
-                  ...styles.stockMetricClickable,
-                  ...(stockStatusFilter === 'low_stock' ? styles.stockMetricSelected : {}),
-                }}
-                role="button"
-                tabIndex={0}
-                onClick={() => {
-                  setStockStatusFilter('low_stock');
-                  setCurrentPages((prev) => ({ ...prev, medicine: 1, equipment: 1, supplies: 1, search: 1 }));
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
-                    setStockStatusFilter('low_stock');
-                    setCurrentPages((prev) => ({ ...prev, medicine: 1, equipment: 1, supplies: 1, search: 1 }));
-                  }
-                }}
-              >
+              <div style={{ ...styles.stockMetricCard, ...styles.stockMetricOrange, ...styles.stockMetricClickable, ...(stockStatusFilter === 'low_stock' ? styles.stockMetricSelected : {}) }} role="button" tabIndex={0} onClick={() => { setStockStatusFilter('low_stock'); setCurrentPages((prev) => ({ ...prev, medicine: 1, equipment: 1, supplies: 1, search: 1 })); }} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setStockStatusFilter('low_stock'); setCurrentPages((prev) => ({ ...prev, medicine: 1, equipment: 1, supplies: 1, search: 1 })); } }}>
                 <span style={styles.stockMetricLabel}>Low Stock</span>
-                <strong style={{ ...styles.stockMetricValue, color: '#f97316' }}>
-                  {stockSummary.lowStock}
-                </strong>
+                <strong style={{ ...styles.stockMetricValue, color: '#f97316' }}>{stockSummary.lowStock}</strong>
               </div>
 
-              <div
-                style={{
-                  ...styles.stockMetricCard,
-                  ...styles.stockMetricRed,
-                  ...styles.stockMetricClickable,
-                  ...(stockStatusFilter === 'out_of_stock' ? styles.stockMetricSelected : {}),
-                }}
-                role="button"
-                tabIndex={0}
-                onClick={() => {
-                  setStockStatusFilter('out_of_stock');
-                  setCurrentPages((prev) => ({ ...prev, medicine: 1, equipment: 1, supplies: 1, search: 1 }));
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
-                    setStockStatusFilter('out_of_stock');
-                    setCurrentPages((prev) => ({ ...prev, medicine: 1, equipment: 1, supplies: 1, search: 1 }));
-                  }
-                }}
-              >
+              <div style={{ ...styles.stockMetricCard, ...styles.stockMetricRed, ...styles.stockMetricClickable, ...(stockStatusFilter === 'out_of_stock' ? styles.stockMetricSelected : {}) }} role="button" tabIndex={0} onClick={() => { setStockStatusFilter('out_of_stock'); setCurrentPages((prev) => ({ ...prev, medicine: 1, equipment: 1, supplies: 1, search: 1 })); }} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setStockStatusFilter('out_of_stock'); setCurrentPages((prev) => ({ ...prev, medicine: 1, equipment: 1, supplies: 1, search: 1 })); } }}>
                 <span style={styles.stockMetricLabel}>Out of Stock</span>
-                <strong style={{ ...styles.stockMetricValue, color: '#dc2626' }}>
-                  {stockSummary.outOfStock}
-                </strong>
+                <strong style={{ ...styles.stockMetricValue, color: '#dc2626' }}>{stockSummary.outOfStock}</strong>
               </div>
             </div>
 
             <div style={styles.stockCategoryCard}>
               <div>
                 <h4 style={styles.stockCategoryTitle}>Category</h4>
-                <p style={styles.stockCategoryText}>
-                  Select a category to view item-level stock summary.
-                </p>
+                <p style={styles.stockCategoryText}>Select a category to view item-level stock summary.</p>
               </div>
-
               <div style={styles.stockCategoryTabs}>
                 {[
                   { key: 'all', label: 'All' },
@@ -3229,17 +2580,7 @@ export default function InventoryPage() {
                   { key: 'equipment', label: 'Equipment' },
                   { key: 'supplies', label: 'Supplies' },
                 ].map((category) => (
-                  <button
-                    key={category.key}
-                    type="button"
-                    onClick={() => setSelectedStockCategory(category.key)}
-                    style={{
-                      ...styles.stockCategoryTab,
-                      ...(selectedStockCategory === category.key
-                        ? styles.stockCategoryTabActive
-                        : {}),
-                    }}
-                  >
+                  <button key={category.key} type="button" onClick={() => setSelectedStockCategory(category.key)} style={{ ...styles.stockCategoryTab, ...(selectedStockCategory === category.key ? styles.stockCategoryTabActive : {}) }}>
                     {category.label}
                   </button>
                 ))}
@@ -3250,13 +2591,9 @@ export default function InventoryPage() {
               <table style={styles.inventoryTable}>
                 <thead>
                   <tr>
-                    {selectedStockCategory === 'all' && (
-                      <th style={styles.tableHead}>Category</th>
-                    )}
+                    {selectedStockCategory === 'all' && <th style={styles.tableHead}>Category</th>}
                     {!isReceptionist && <th style={styles.tableHead}>Branch</th>}
-                    <th style={styles.tableHead}>
-                      {getSummaryColumnLabel(selectedStockCategory)}
-                    </th>
+                    <th style={styles.tableHead}>{getSummaryColumnLabel(selectedStockCategory)}</th>
                     <th style={styles.tableHead}>Quantity</th>
                     <th style={styles.tableHead}>Maximum Stock</th>
                     <th style={styles.tableHead}>Current Stock %</th>
@@ -3266,48 +2603,24 @@ export default function InventoryPage() {
                     <th style={styles.tableHead}>Last Updated</th>
                   </tr>
                 </thead>
-
                 <tbody>
                   {displayedStockSummaryRows.length === 0 ? (
                     <tr>
-                      <td
-                        colSpan={
-                          selectedStockCategory === 'all'
-                            ? isReceptionist
-                              ? 9
-                              : 10
-                            : isReceptionist
-                            ? 8
-                            : 9
-                        }
-                        style={styles.emptyRow}
-                      >
-                        No stock summary records found.
-                      </td>
+                      <td colSpan={selectedStockCategory === 'all' ? (isReceptionist ? 9 : 10) : (isReceptionist ? 8 : 9)} style={styles.emptyRow}>No stock summary records found.</td>
                     </tr>
                   ) : (
                     displayedStockSummaryRows.map((item) => (
                       <tr key={item.id} style={styles.tableRow}>
-                        {selectedStockCategory === 'all' && (
-                          <td style={styles.tableCell}>{item.category}</td>
-                        )}
-                        {!isReceptionist && (
-                          <td style={styles.tableCell}>{item.branchName}</td>
-                        )}
-                        <td style={{ ...styles.tableCell, fontWeight: 700 }}>
-                          {item.name}
-                        </td>
+                        {selectedStockCategory === 'all' && <td style={styles.tableCell}>{item.category}</td>}
+                        {!isReceptionist && <td style={styles.tableCell}>{item.branchName}</td>}
+                        <td style={{ ...styles.tableCell, fontWeight: 700 }}>{item.name}</td>
                         <td style={styles.tableCell}>{item.quantity}</td>
                         <td style={styles.tableCell}>{item.maxStock > 0 ? item.maxStock : 'N/A'}</td>
                         <td style={styles.tableCell}>{item.stockPercentage}</td>
                         <td style={styles.tableCell}>{item.unit}</td>
+                        <td style={styles.tableCell}>{item.threshold > 0 ? item.threshold : 'N/A'}</td>
                         <td style={styles.tableCell}>
-                          {item.threshold > 0 ? item.threshold : 'N/A'}
-                        </td>
-                        <td style={styles.tableCell}>
-                          <span style={getStatusBadgeStyle(item.status)}>
-                            {item.status === 'Healthy' ? 'In Stock' : item.status}
-                          </span>
+                          <span style={getStatusBadgeStyle(item.status)}>{item.status === 'Healthy' ? 'In Stock' : item.status}</span>
                         </td>
                         <td style={styles.tableCell}>{item.lastUpdated}</td>
                       </tr>
@@ -3327,88 +2640,33 @@ export default function InventoryPage() {
               <div>
                 <h2 style={styles.stockSummaryModalTitle}>Usage History</h2>
                 <p style={styles.stockSummaryModalText}>
-                  {isReceptionist
-                    ? 'Inventory deductions for your assigned branch.'
-                    : 'Inventory deductions across all accessible branches.'}
+                  {isReceptionist ? 'Inventory deductions for your assigned branch.' : 'Inventory deductions across all accessible branches.'}
                 </p>
               </div>
-
-              <button type="button" onClick={closeUsageHistoryModal} style={styles.closeBtn}>
-                X
-              </button>
+              <button type="button" onClick={closeUsageHistoryModal} style={styles.closeBtn}>X</button>
             </div>
 
-            <div
-              style={{
-                display: 'flex',
-                gap: 12,
-                flexWrap: 'wrap',
-                alignItems: 'flex-end',
-                marginBottom: 12,
-              }}
-            >
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 12 }}>
               <label style={{ ...styles.formGroup, marginBottom: 0, minWidth: 180, flex: 1 }}>
                 <span style={styles.formLabel}>From</span>
-                <input
-                  type="date"
-                  value={usageHistoryFilters.startDate}
-                  max={usageHistoryFilters.endDate || ''}
-                  onChange={(e) => handleUsageHistoryStartDateChange(e.target.value)}
-                  style={styles.formInput}
-                />
+                <input type="date" value={usageHistoryFilters.startDate} max={usageHistoryFilters.endDate || ''} onChange={(e) => handleUsageHistoryStartDateChange(e.target.value)} style={styles.formInput} />
               </label>
-
               <label style={{ ...styles.formGroup, marginBottom: 0, minWidth: 180, flex: 1 }}>
                 <span style={styles.formLabel}>To</span>
-                <input
-                  type="date"
-                  value={usageHistoryFilters.endDate}
-                  min={usageHistoryFilters.startDate || ''}
-                  onChange={(e) => handleUsageHistoryEndDateChange(e.target.value)}
-                  style={styles.formInput}
-                />
+                <input type="date" value={usageHistoryFilters.endDate} min={usageHistoryFilters.startDate || ''} onChange={(e) => handleUsageHistoryEndDateChange(e.target.value)} style={styles.formInput} />
               </label>
-
-              <button
-                type="button"
-                style={{
-                  ...styles.stockSummaryBtn,
-                  height: 42,
-                  transition: 'transform 120ms ease, box-shadow 120ms ease',
-                  boxShadow: isUsageClearRangePressed
-                    ? '0 0 0 rgba(15, 23, 42, 0)'
-                    : '0 1px 0 rgba(15, 23, 42, 0.04)',
-                  transform: isUsageClearRangePressed ? 'scale(0.97)' : 'scale(1)',
-                }}
-                onMouseDown={() => setIsUsageClearRangePressed(true)}
-                onMouseUp={() => setIsUsageClearRangePressed(false)}
-                onMouseLeave={() => setIsUsageClearRangePressed(false)}
-                onClick={() => {
-                  setUsageHistoryFilters({ startDate: '', endDate: '' });
-                  setUsageHistoryError('');
-                }}
-              >
-                Clear Range
-              </button>
+              <button type="button" style={{ ...styles.stockSummaryBtn, height: 42, transition: 'transform 120ms ease, box-shadow 120ms ease', boxShadow: isUsageClearRangePressed ? '0 0 0 rgba(15, 23, 42, 0)' : '0 1px 0 rgba(15, 23, 42, 0.04)', transform: isUsageClearRangePressed ? 'scale(0.97)' : 'scale(1)' }} onMouseDown={() => setIsUsageClearRangePressed(true)} onMouseUp={() => setIsUsageClearRangePressed(false)} onMouseLeave={() => setIsUsageClearRangePressed(false)} onClick={() => { setUsageHistoryFilters({ startDate: '', endDate: '' }); setUsageHistoryError(''); }}>Clear Range</button>
             </div>
 
             <div style={{ marginBottom: 12 }}>
               <label style={{ ...styles.formGroup, marginBottom: 0 }}>
                 <span style={styles.formLabel}>Search Item Name</span>
-                <input
-                  type="text"
-                  value={usageHistorySearch}
-                  onChange={(e) => setUsageHistorySearch(e.target.value)}
-                  placeholder="Search deducted item name"
-                  style={styles.formInput}
-                />
+                <input type="text" value={usageHistorySearch} onChange={(e) => setUsageHistorySearch(e.target.value)} placeholder="Search deducted item name" style={styles.formInput} />
               </label>
             </div>
 
             {usageHistoryError && (
-              <p style={{ ...styles.tableSubtitle, color: '#b91c1c', marginBottom: 10 }}>
-                {usageHistoryError}
-              </p>
+              <p style={{ ...styles.tableSubtitle, color: '#b91c1c', marginBottom: 10 }}>{usageHistoryError}</p>
             )}
 
             <div style={{ ...styles.stockSummaryTableWrapper, flex: 1 }}>
@@ -3429,15 +2687,11 @@ export default function InventoryPage() {
                 <tbody>
                   {usageHistoryLoading ? (
                     <tr>
-                      <td colSpan={9} style={styles.emptyRow}>
-                        Loading usage history...
-                      </td>
+                      <td colSpan={9} style={styles.emptyRow}>Loading usage history...</td>
                     </tr>
                   ) : filteredUsageHistoryRows.length === 0 ? (
                     <tr>
-                      <td colSpan={9} style={styles.emptyRow}>
-                        No usage history records found matching your search.
-                      </td>
+                      <td colSpan={9} style={styles.emptyRow}>No usage history records found matching your search.</td>
                     </tr>
                   ) : (
                     filteredUsageHistoryRows.map((row) => (
@@ -3448,23 +2702,9 @@ export default function InventoryPage() {
                         <td style={styles.tableCell}>{Number(row.qty_deducted || 0)}</td>
                         <td style={styles.tableCell}>{fallback(row.service)}</td>
                         <td style={styles.tableCell}>{formatDateTime(row.appointment_date)}</td>
-                        <td style={styles.tableCell}>
-                          {row.branch_address
-                            ? getBranchCity({ branch_address: row.branch_address, branch_name: row.branch_name })
-                            : fallback(row.branch_name)}
-                        </td>
+                        <td style={styles.tableCell}>{row.branch_address ? getBranchCity({ branch_address: row.branch_address, branch_name: row.branch_name }) : fallback(row.branch_name)}</td>
                         <td style={styles.tableCell}>{formatDateTime(row.deducted_at)}</td>
-                        <td style={styles.tableCell}>
-                          {fallback(
-                            row.deducted_by_role ||
-                              row.deductedByRole ||
-                              row.recorded_by_role ||
-                              row.recordedByRole ||
-                              row.recorded_by ||
-                              row.recordedBy ||
-                              'Dentist'
-                          )}
-                        </td>
+                        <td style={styles.tableCell}>{fallback(row.deducted_by_role || row.deductedByRole || row.recorded_by_role || row.recordedByRole || row.recorded_by || row.recordedBy || 'Dentist')}</td>
                       </tr>
                     ))
                   )}
@@ -3477,79 +2717,24 @@ export default function InventoryPage() {
 
       {!isReceptionist && showEditModal && (
         <div style={styles.modal} onClick={handleEditOverlayClick}>
-          <div
-            style={{
-              ...styles.editModalContent,
-              border: '1px solid #e5e7eb',
-              boxShadow: '0 22px 50px rgba(15, 23, 42, 0.25)',
-            }}
-          >
+          <div style={{ ...styles.editModalContent, border: '1px solid #e5e7eb', boxShadow: '0 22px 50px rgba(15, 23, 42, 0.25)' }}>
             <div style={styles.editModalHeader}>
               <div style={{ minWidth: 0 }}>
                 <h2 style={{ margin: 0, fontSize: isMobile ? 22 : 26, fontWeight: 800, color: '#172033', fontFamily: 'Arial, sans-serif', letterSpacing: '.3px' }}>Edit Inventory Item</h2>
-                <p style={{ ...styles.modalText, color: expenseGoldDark, fontWeight: 700 }}>
-                  Only item classification fields can be updated here.
-                </p>
+                <p style={{ ...styles.modalText, color: expenseGoldDark, fontWeight: 700 }}>Only item classification fields can be updated here.</p>
               </div>
-
               {false && (
-              <button
-                type="button"
-                onClick={closeEditModal}
-                style={styles.closeBtn}
-              >
-                Ã—
-              </button>
+                <button type="button" onClick={closeEditModal} style={styles.closeBtn}>Ã—</button>
               )}
             </div>
 
             {renderEditModalFields()}
 
-            <div
-              style={{
-                ...styles.editModalActions,
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: 12,
-              }}
-            >
-              <button
-                type="button"
-                onClick={openItemHistoryModal}
-                style={{
-                  ...styles.stockSummaryBtn,
-                  minHeight: 40,
-                  border: 'none',
-                  boxShadow: 'none',
-                }}
-              >
-                View History
-              </button>
-
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'flex-end',
-                  gap: 12,
-                  flexDirection: isMobile ? 'column' : 'row',
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={handleCancelEditModal}
-                  style={styles.cancelEditBtn}
-                >
-                  Cancel
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleSaveEdit}
-                  style={styles.saveBtn}
-                  disabled={editSaving}
-                >
-                  {editSaving ? 'Saving...' : 'Save Changes'}
-                </button>
+            <div style={{ ...styles.editModalActions, justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+              <button type="button" onClick={openItemHistoryModal} style={{ ...styles.stockSummaryBtn, minHeight: 40, border: 'none', boxShadow: 'none' }}>View History</button>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12, flexDirection: isMobile ? 'column' : 'row' }}>
+                <button type="button" onClick={handleCancelEditModal} style={styles.cancelEditBtn}>Cancel</button>
+                <button type="button" onClick={handleSaveEdit} style={styles.saveBtn} disabled={editSaving}>{editSaving ? 'Saving...' : 'Save Changes'}</button>
               </div>
             </div>
           </div>
@@ -3568,28 +2753,11 @@ export default function InventoryPage() {
             <div style={{ ...styles.modalIcon, background: expenseGoldSoft, color: expenseGoldDark }}>
               <i className="fi fi-rr-cross-small" style={styles.modalIconText}></i>
             </div>
-
             <h2 style={{ ...styles.modalTitle, color: '#3f2f08' }}>Close History</h2>
-            <p style={styles.modalText}>
-              Do you want to close {getInventoryItemName(selectedInventoryItem)} history?
-            </p>
-
+            <p style={styles.modalText}>Do you want to close {getInventoryItemName(selectedInventoryItem)} history?</p>
             <div style={styles.modalActions}>
-              <button
-                type="button"
-                onClick={closeItemHistoryCloseConfirmModal}
-                style={{ ...styles.modalButton, ...styles.cancelBtn }}
-              >
-                Cancel
-              </button>
-
-              <button
-                type="button"
-                onClick={closeItemHistoryModal}
-                style={{ ...styles.modalButton, ...styles.saveBtn }}
-              >
-                Close
-              </button>
+              <button type="button" onClick={closeItemHistoryCloseConfirmModal} style={{ ...styles.modalButton, ...styles.cancelBtn }}>Cancel</button>
+              <button type="button" onClick={closeItemHistoryModal} style={{ ...styles.modalButton, ...styles.saveBtn }}>Close</button>
             </div>
           </div>
         </div>
@@ -3601,35 +2769,20 @@ export default function InventoryPage() {
             <div style={{ ...styles.modalIcon, background: expenseGoldSoft, color: expenseGoldDark }}>
               <i className="fi fi-rr-edit" style={styles.modalIconText}></i>
             </div>
-
+            
             <h2 style={{ ...styles.modalTitle, color: '#3f2f08' }}>Save Changes</h2>
-            <p style={styles.modalText}>
-              Do you want to save the following changes?
-            </p>
-
+            <p style={styles.modalText}>Do you want to save the following changes?</p>
+            
             <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 18, fontFamily: 'Arial, sans-serif' }}>
               {getEditChangeSummary().map((change) => (
-                <div
-                  key={change.label}
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    gap: 12,
-                    padding: '7px 0',
-                    borderBottom: '1px solid #f1f5f9',
-                    fontSize: 13,
-                    textAlign: 'left',
-                  }}
-                >
+                <div key={change.label} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '7px 0', borderBottom: '1px solid #f1f5f9', fontSize: 13, textAlign: 'left' }}>
                   <span style={{ color: '#64748b' }}>
                     {change.label}
                     <small style={{ display: 'block', color: '#94a3b8', marginTop: 2 }}>
                       {change.before === 'N/A' ? 'Added' : 'Changed'}
                     </small>
                   </span>
-                  <strong style={{ color: '#0f172a', textAlign: 'right', maxWidth: 260, overflowWrap: 'anywhere' }}>
-                    {change.after}
-                  </strong>
+                  <strong style={{ color: '#0f172a', textAlign: 'right', maxWidth: 260, overflowWrap: 'anywhere' }}>{change.after}</strong>
                 </div>
               ))}
             </div>
@@ -3637,24 +2790,10 @@ export default function InventoryPage() {
             {editError && (
               <p style={{ ...styles.modalText, color: '#dc2626' }}>{editError}</p>
             )}
-
+            
             <div style={styles.modalActions}>
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.cancelBtn }}
-                disabled={editSaving}
-                onClick={closeEditConfirmModal}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.saveBtn }}
-                disabled={editSaving}
-                onClick={handleConfirmSaveEdit}
-              >
-                {editSaving ? 'Saving...' : 'Save Changes'}
-              </button>
+              <button type="button" style={{ ...styles.modalButton, ...styles.cancelBtn }} disabled={editSaving} onClick={closeEditConfirmModal}>Cancel</button>
+              <button type="button" style={{ ...styles.modalButton, ...styles.saveBtn }} disabled={editSaving} onClick={handleConfirmSaveEdit}>{editSaving ? 'Saving...' : 'Save Changes'}</button>
             </div>
           </div>
         </div>
@@ -3668,26 +2807,11 @@ export default function InventoryPage() {
             </div>
 
             <h2 style={styles.modalTitle}>Cancel Edit</h2>
-            <p style={styles.modalText}>
-              Are you sure you want to cancel? The details you changed will not be saved.
-            </p>
-
+            <p style={styles.modalText}>Are you sure you want to cancel? The details you changed will not be saved.</p>
+            
             <div style={styles.modalActions}>
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.cancelBtn }}
-                onClick={closeEditCancelConfirmModal}
-              >
-                No
-              </button>
-
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.logoutBtn }}
-                onClick={confirmCancelEditModal}
-              >
-                Yes, Cancel
-              </button>
+              <button type="button" style={{ ...styles.modalButton, ...styles.cancelBtn }} onClick={closeEditCancelConfirmModal}>No</button>
+              <button type="button" style={{ ...styles.modalButton, ...styles.logoutBtn }} onClick={confirmCancelEditModal}>Yes, Cancel</button>
             </div>
           </div>
         </div>
@@ -3696,24 +2820,12 @@ export default function InventoryPage() {
       {!isReceptionist && editResultModal && (
         <div style={styles.modal}>
           <div style={styles.modalContent}>
-            <div
-              style={{
-                ...styles.modalIcon,
-                ...(editResultModal.type === 'success'
-                  ? { background: '#dcfce7', color: '#16a34a' }
-                  : { background: '#fee2e2', color: '#dc2626' }),
-              }}
-            >
-              <i
-                className={editResultModal.type === 'success' ? 'fi fi-rr-check' : 'fi fi-rr-info'}
-                style={styles.modalIconText}
-              ></i>
+            <div style={{ ...styles.modalIcon, ...(editResultModal.type === 'success' ? { background: '#dcfce7', color: '#16a34a' } : { background: '#fee2e2', color: '#dc2626' }) }}>
+              <i className={editResultModal.type === 'success' ? 'fi fi-rr-check' : 'fi fi-rr-info'} style={styles.modalIconText}></i>
             </div>
 
             <h2 style={{ ...styles.modalTitle, color: '#000000' }}>{editResultModal.title}</h2>
-            <p style={{ ...styles.modalText, marginBottom: 0, color: '#000000' }}>
-              {editResultModal.message}
-            </p>
+            <p style={{ ...styles.modalText, marginBottom: 0, color: '#000000' }}>{editResultModal.message}</p>
           </div>
         </div>
       )}
@@ -3723,32 +2835,20 @@ export default function InventoryPage() {
           <div style={{ background: '#ffffff', border: '1px solid #e5e7eb', borderRadius: 14, width: '100%', maxWidth: 460, maxHeight: '90vh', overflowY: 'auto', padding: '26px 28px 24px', boxShadow: '0 22px 50px rgba(15, 23, 42, 0.25)', display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', paddingBottom: 4 }}>
               <div>
-                <h3 style={{ margin: 0, fontSize: isMobile ? 22 : 26, fontWeight: 800, color: '#172033', fontFamily: 'Arial, sans-serif', letterSpacing: '.3px' }}>Expense Input</h3>
-                <p style={{ margin: '4px 0 0', fontSize: 13, color: expenseGoldDark, fontFamily: 'Arial, sans-serif', fontWeight: 700 }}>Inventory purchase expense</p>
+                <h3 style={{ margin: 0, fontSize: isMobile ? 22 : 26, fontWeight: 800, color: '#172033', fontFamily: 'Arial, sans-serif', letterSpacing: '.3px' }}>{isAddStockMode ? 'Add Stock' : 'Expense Input'}</h3>
+                <p style={{ margin: '4px 0 0', fontSize: 13, color: expenseGoldDark, fontFamily: 'Arial, sans-serif', fontWeight: 700 }}>{isAddStockMode ? 'Add quantity to the selected inventory item.' : 'Inventory purchase expense'}</p>
               </div>
             </div>
 
             <label style={styles.formGroup}>
               {renderRequiredLabel('Date')}
-              <input
-                type="date"
-                value={expenseForm.date}
-                onChange={(e) => handleExpenseChange('date', e.target.value)}
-                onBlur={() => handleExpenseFieldBlur('date')}
-                style={getExpenseFieldStyle('date')}
-              />
+              <input type="date" value={expenseForm.date} onChange={(e) => handleExpenseChange('date', e.target.value)} onBlur={() => handleExpenseFieldBlur('date')} style={getExpenseFieldStyle('date')} />
               {renderExpenseFieldError('date')}
             </label>
 
             <label style={styles.formGroup}>
               {renderRequiredLabel('Branch')}
-              <select
-                value={expenseForm.branchId}
-                onFocus={refreshExpenseFormOptions}
-                onChange={(e) => handleExpenseChange('branchId', e.target.value)}
-                onBlur={() => handleExpenseFieldBlur('branchId')}
-                style={getExpenseFieldStyle('branchId')}
-              >
+              <select value={expenseForm.branchId} disabled={isAddStockMode} onFocus={refreshExpenseFormOptions} onChange={(e) => handleExpenseChange('branchId', e.target.value)} onBlur={() => handleExpenseFieldBlur('branchId')} style={getExpenseFieldStyle('branchId')}>
                 <option value="">Select branch</option>
                 {expenseBranchOptions.map((b) => (
                   <option key={b.id} value={b.id}>{getExpenseBranchLabel(b)}</option>
@@ -3759,12 +2859,7 @@ export default function InventoryPage() {
 
             <label style={styles.formGroup}>
               {renderRequiredLabel('Category')}
-              <select
-                value={expenseForm.category}
-                onChange={(e) => handleExpenseChange('category', e.target.value)}
-                onBlur={() => handleExpenseFieldBlur('category')}
-                style={getExpenseFieldStyle('category')}
-              >
+              <select value={expenseForm.category} disabled={isAddStockMode} onChange={(e) => handleExpenseChange('category', e.target.value)} onBlur={() => handleExpenseFieldBlur('category')} style={getExpenseFieldStyle('category')}>
                 <option value="">Select Category</option>
                 <option value="medicine">Dental Medicine</option>
                 <option value="equipment">Dental Equipment</option>
@@ -3775,15 +2870,7 @@ export default function InventoryPage() {
 
             <label style={styles.formGroup}>
               {renderRequiredLabel('Item Name')}
-              <input
-                type="text"
-                list="inv-expense-item-options"
-                value={expenseForm.itemName}
-                onChange={(e) => handleExpenseChange('itemName', e.target.value)}
-                onBlur={() => handleExpenseFieldBlur('itemName')}
-                placeholder={!expenseForm.branchId ? 'Select Branch First' : !expenseForm.category ? 'Select Category First' : expenseItemOptionsList.length ? 'Select or enter item name' : 'Enter item name'}
-                style={getExpenseFieldStyle('itemName')}
-              />
+              <input type="text" list="inv-expense-item-options" readOnly={isAddStockMode} value={expenseForm.itemName} onChange={(e) => handleExpenseChange('itemName', e.target.value)} onBlur={() => handleExpenseFieldBlur('itemName')} placeholder={!expenseForm.branchId ? 'Select Branch First' : !expenseForm.category ? 'Select Category First' : expenseItemOptionsList.length ? 'Select or enter item name' : 'Enter item name'} style={getExpenseFieldStyle('itemName')} />
               <datalist id="inv-expense-item-options">
                 {expenseItemOptionsList.map((name) => <option key={name} value={name} />)}
               </datalist>
@@ -3792,15 +2879,7 @@ export default function InventoryPage() {
 
             <label style={styles.formGroup}>
               {renderRequiredLabel('Supplier')}
-              <input
-                type="text"
-                list="inv-expense-supplier-options"
-                value={expenseForm.supplier}
-                onChange={(e) => handleExpenseChange('supplier', e.target.value)}
-                onBlur={() => handleExpenseFieldBlur('supplier')}
-                placeholder="Enter Supplier"
-                style={getExpenseFieldStyle('supplier')}
-              />
+              <input type="text" list="inv-expense-supplier-options" value={expenseForm.supplier} onChange={(e) => handleExpenseChange('supplier', e.target.value)} onBlur={() => handleExpenseFieldBlur('supplier')} placeholder="Enter Supplier" style={getExpenseFieldStyle('supplier')} />
               <datalist id="inv-expense-supplier-options">
                 {expenseSupplierOptions.map((s) => <option key={s} value={s} />)}
               </datalist>
@@ -3808,46 +2887,20 @@ export default function InventoryPage() {
             </label>
 
             <label style={styles.formGroup}>
-              {renderRequiredLabel('Order Quantity')}
-              <input
-                type="number"
-                min="1"
-                value={expenseForm.orderQuantity}
-                placeholder="Enter Quantity"
-                onChange={(e) => handleExpenseChange('orderQuantity', e.target.value === '' ? '' : Number(e.target.value))}
-                onBlur={() => handleExpenseFieldBlur('orderQuantity')}
-                style={getExpenseFieldStyle('orderQuantity')}
-              />
+              {renderRequiredLabel(isAddStockMode ? 'Quantity to Add' : 'Order Quantity')}
+              <input type="number" min="1" value={expenseForm.orderQuantity} placeholder={isAddStockMode ? 'Enter quantity to add' : 'Enter Quantity'} onChange={(e) => handleExpenseChange('orderQuantity', e.target.value === '' ? '' : Number(e.target.value))} onBlur={() => handleExpenseFieldBlur('orderQuantity')} style={getExpenseFieldStyle('orderQuantity')} />
               {renderExpenseFieldError('orderQuantity')}
             </label>
 
             <label style={styles.formGroup}>
               {renderRequiredLabel('Price per Item')}
-              <input
-                type="number"
-                min="0"
-                value={expenseForm.pricePerItem}
-                placeholder="Enter Price Per Item"
-                onChange={(e) => handleExpenseChange('pricePerItem', e.target.value === '' ? '' : Number(e.target.value))}
-                onBlur={() => handleExpenseFieldBlur('pricePerItem')}
-                style={getExpenseFieldStyle('pricePerItem')}
-              />
+              <input type="number" min="0" value={expenseForm.pricePerItem} placeholder="Enter Price Per Item" onChange={(e) => handleExpenseChange('pricePerItem', e.target.value === '' ? '' : Number(e.target.value))} onBlur={() => handleExpenseFieldBlur('pricePerItem')} style={getExpenseFieldStyle('pricePerItem')} />
               {renderExpenseFieldError('pricePerItem')}
             </label>
 
             <label style={styles.formGroup}>
               {renderRequiredLabel('Critical Stock Level')}
-              <input
-                type="number"
-                inputMode="numeric"
-                min="0"
-                step="1"
-                value={expenseForm.threshold}
-                placeholder={!expenseForm.itemName ? 'Select item first' : ''}
-                onChange={(e) => handleExpenseChange('threshold', e.target.value)}
-                onBlur={() => handleExpenseFieldBlur('threshold')}
-                style={getExpenseFieldStyle('threshold')}
-              />
+              <input type="number" inputMode="numeric" min="0" step="1" value={expenseForm.threshold} placeholder={!expenseForm.itemName ? 'Select item first' : ''} onChange={(e) => handleExpenseChange('threshold', e.target.value)} onBlur={() => handleExpenseFieldBlur('threshold')} style={getExpenseFieldStyle('threshold')} />
               {renderExpenseFieldError('threshold')}
             </label>
 
@@ -3863,63 +2916,14 @@ export default function InventoryPage() {
             )}
 
             {expenseStockLimitError && (
-              <div
-                style={{
-                  display: 'flex',
-                  gap: 12,
-                  alignItems: 'flex-start',
-                  border: '1px solid #fecaca',
-                  borderRadius: 10,
-                  background: '#fff1f2',
-                  padding: '14px 16px',
-                  fontFamily: 'Arial, sans-serif',
-                }}
-              >
-                <i
-                  className="fi fi-rr-triangle-warning"
-                  style={{
-                    color: '#ef4444',
-                    fontSize: 24,
-                    lineHeight: 1,
-                    marginTop: 2,
-                    flexShrink: 0,
-                  }}
-                ></i>
-
+              <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', border: '1px solid #fecaca', borderRadius: 10, background: '#fff1f2', padding: '14px 16px', fontFamily: 'Arial, sans-serif' }}>
+                <i className="fi fi-rr-triangle-warning" style={{ color: '#ef4444', fontSize: 24, lineHeight: 1, marginTop: 2, flexShrink: 0 }}></i>
                 <div style={{ minWidth: 0 }}>
-                  <h4
-                    style={{
-                      margin: '0 0 4px',
-                      color: '#dc2626',
-                      fontSize: 13,
-                      fontWeight: 800,
-                    }}
-                  >
-                    Cannot save order
-                  </h4>
-
-                  <p
-                    style={{
-                      margin: 0,
-                      color: '#334155',
-                      fontSize: 13,
-                      lineHeight: 1.35,
-                    }}
-                  >
+                  <h4 style={{ margin: '0 0 4px', color: '#dc2626', fontSize: 13, fontWeight: 800 }}>Cannot save order</h4>
+                  <p style={{ margin: 0, color: '#334155', fontSize: 13, lineHeight: 1.35 }}>
                     The order quantity ({expenseStockLimitError.orderQuantity}) exceeds the maximum stock level ({expenseStockLimitError.maximumStock}). Please enter a quantity within the available stock limit.
                   </p>
-
-                  <div
-                    style={{
-                      display: 'flex',
-                      gap: 18,
-                      flexWrap: 'wrap',
-                      marginTop: 8,
-                      color: '#dc2626',
-                      fontSize: 12,
-                      fontWeight: 800,
-                    }}
-                  >
+                  <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', marginTop: 8, color: '#dc2626', fontSize: 12, fontWeight: 800 }}>
                     <span>Current stock: {expenseStockLimitError.currentQuantity}</span>
                     <span>Maximum allowed: {expenseStockLimitError.maximumStock}</span>
                   </div>
@@ -3928,22 +2932,8 @@ export default function InventoryPage() {
             )}
 
             <div style={styles.editModalActions}>
-              <button type="button" style={styles.cancelEditBtn} onClick={handleCancelExpenseModal}>
-                Cancel
-              </button>
-              <button
-                type="button"
-                style={{
-                  ...styles.saveBtn,
-                  transform: saveExpenseClicked ? 'scale(0.97)' : 'scale(1)',
-                  opacity: saveExpenseClicked ? 0.82 : 1,
-                  transition: 'transform 120ms ease, opacity 120ms ease',
-                  cursor: 'pointer',
-                }}
-                onClick={handleSaveExpense}
-              >
-                Save Expense
-              </button>
+              <button type="button" style={styles.cancelEditBtn} onClick={handleCancelExpenseModal}>Cancel</button>
+              <button type="button" style={{ ...styles.saveBtn, transform: saveExpenseClicked ? 'scale(0.97)' : 'scale(1)', opacity: saveExpenseClicked ? 0.82 : 1, transition: 'transform 120ms ease, opacity 120ms ease', cursor: 'pointer' }} onClick={handleSaveExpense}>{isAddStockMode ? 'Add Stock' : 'Save Expense'}</button>
             </div>
           </div>
         </div>
@@ -3955,8 +2945,10 @@ export default function InventoryPage() {
             <div style={{ ...styles.modalIcon, background: expenseGoldSoft, color: expenseGoldDark }}>
               <i className="fi fi-rr-receipt" style={styles.modalIconText}></i>
             </div>
-            <h2 style={{ ...styles.modalTitle, color: '#3f2f08' }}>Confirm Expense</h2>
-            <p style={styles.modalText}>Please review the details before saving this expense.</p>
+            
+            <h2 style={{ ...styles.modalTitle, color: '#3f2f08' }}>{isAddStockMode ? 'Confirm Stock Addition' : 'Confirm Expense'}</h2>
+            <p style={styles.modalText}>{isAddStockMode ? 'Review the item and quantity before adding stock.' : 'Please review the details before saving this expense.'}</p>
+            
             <div style={{ width: '100%', display: 'flex', flexDirection: 'column', fontFamily: 'Arial, sans-serif', marginBottom: 8 }}>
               {[
                 ['Date', expenseForm.date || 'Not selected'],
@@ -3979,26 +2971,14 @@ export default function InventoryPage() {
                 <strong style={{ color: expenseGoldDark, fontSize: 15 }}>{formatPeso(computedExpense)}</strong>
               </div>
             </div>
+            
             {expenseSaveError && (
               <p style={{ ...styles.modalText, color: '#dc2626' }}>{expenseSaveError}</p>
             )}
+            
             <div style={styles.modalActions}>
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.cancelBtn }}
-                disabled={expenseSaving}
-                onClick={closeExpenseConfirmModal}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.saveBtn }}
-                disabled={expenseSaving}
-                onClick={handleConfirmExpenseSave}
-              >
-                {expenseSaving ? 'Saving...' : 'Save'}
-              </button>
+              <button type="button" style={{ ...styles.modalButton, ...styles.cancelBtn }} disabled={expenseSaving} onClick={closeExpenseConfirmModal}>Cancel</button>
+              <button type="button" style={{ ...styles.modalButton, ...styles.saveBtn }} disabled={expenseSaving} onClick={handleConfirmExpenseSave}>{expenseSaving ? 'Saving...' : 'Save'}</button>
             </div>
           </div>
         </div>
@@ -4010,9 +2990,10 @@ export default function InventoryPage() {
             <div style={{ ...styles.modalIcon, background: '#dcfce7', color: '#16a34a' }}>
               <i className="fi fi-rr-check" style={styles.modalIconText}></i>
             </div>
-            <h2 style={{ ...styles.modalTitle, color: '#000000' }}>Expense saved successfully</h2>
+            
+            <h2 style={{ ...styles.modalTitle, color: '#000000' }}>{expenseSuccessIsAddStock ? 'Stock added successfully' : 'Expense saved successfully'}</h2>
             <p style={{ ...styles.modalText, marginBottom: 0, color: '#000000' }}>
-              The expense input has been saved.
+              {expenseSuccessIsAddStock ? 'The inventory quantity has been updated.' : 'The expense input has been saved.'}
             </p>
           </div>
         </div>
@@ -4025,27 +3006,12 @@ export default function InventoryPage() {
               <i className="fi fi-rr-exclamation" style={styles.modalIconText}></i>
             </div>
 
-            <h2 style={styles.modalTitle}>Cancel Expense Input</h2>
-            <p style={styles.modalText}>
-              Are you sure you want to cancel? Any unsaved expense details will be discarded.
-            </p>
-
+            <h2 style={styles.modalTitle}>{isAddStockMode ? 'Cancel Add Stock' : 'Cancel Expense Input'}</h2>
+            <p style={styles.modalText}>Are you sure you want to cancel? Any unsaved details will be discarded.</p>
+            
             <div style={styles.modalActions}>
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.cancelBtn }}
-                onClick={closeExpenseCancelConfirmModal}
-              >
-                No
-              </button>
-
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.logoutBtn }}
-                onClick={confirmCancelExpenseModal}
-              >
-                Yes, Cancel
-              </button>
+              <button type="button" style={{ ...styles.modalButton, ...styles.cancelBtn }} onClick={closeExpenseCancelConfirmModal}>No</button>
+              <button type="button" style={{ ...styles.modalButton, ...styles.logoutBtn }} onClick={confirmCancelExpenseModal}>Yes, Cancel</button>
             </div>
           </div>
         </div>
@@ -4055,31 +3021,15 @@ export default function InventoryPage() {
         <div style={styles.modal} onClick={handleModalOverlayClick}>
           <div style={styles.modalContent}>
             <div style={styles.modalIcon}>
-              <i
-                className="fi fi-rr-sign-out-alt"
-                style={styles.modalIconText}
-              ></i>
+              <i className="fi fi-rr-sign-out-alt" style={styles.modalIconText}></i>
             </div>
 
             <h2 style={styles.modalTitle}>Confirm Logout</h2>
             <p style={styles.modalText}>Are you sure you want to log out?</p>
-
+            
             <div style={styles.modalActions}>
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.cancelBtn }}
-                onClick={closeLogoutModal}
-              >
-                Cancel
-              </button>
-
-              <button
-                type="button"
-                style={{ ...styles.modalButton, ...styles.logoutBtn }}
-                onClick={handleLogout}
-              >
-                Logout
-              </button>
+              <button type="button" style={{ ...styles.modalButton, ...styles.cancelBtn }} onClick={closeLogoutModal}>Cancel</button>
+              <button type="button" style={{ ...styles.modalButton, ...styles.logoutBtn }} onClick={handleLogout}>Logout</button>
             </div>
           </div>
         </div>
