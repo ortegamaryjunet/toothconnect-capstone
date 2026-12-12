@@ -9,6 +9,35 @@ const router = express.Router();
 
 router.use(authenticate);
 
+function formatAuditDeviceBrowser(userAgent) {
+  if (!userAgent) return 'N/A';
+
+  const ua = String(userAgent).trim().toLowerCase();
+  let browser = 'Unknown Browser';
+  let os = 'Unknown OS';
+
+  if (ua.includes('edg/')) browser = 'Microsoft Edge';
+  else if (ua.includes('opr/') || ua.includes('opera')) browser = 'Opera';
+  else if (ua.includes('firefox/')) browser = 'Firefox';
+  else if (ua.includes('samsungbrowser/')) browser = 'Samsung Internet';
+  else if (ua.includes('chrome/')) browser = 'Chrome';
+  else if (ua.includes('safari/')) browser = 'Safari';
+
+  if (ua.includes('windows')) os = 'Windows';
+  else if (ua.includes('iphone') || ua.includes('ipad') || ua.includes('ipod')) os = 'iOS';
+  else if (ua.includes('android')) os = 'Android';
+  else if (ua.includes('macintosh') || ua.includes('mac os')) os = 'macOS';
+  else if (ua.includes('linux')) os = 'Linux';
+
+  return `${browser} / ${os}`;
+}
+
+function getAuditActorLabel(req) {
+  return String(req.user?.role || 'Staff').toLowerCase() === 'receptionist'
+    ? 'Receptionist'
+    : 'Admin';
+}
+
 async function notifyBranchReceptionists(branchId, notification) {
   const [receptionists] = await pool.query(
     `SELECT DISTINCT u.id
@@ -549,16 +578,29 @@ router.post('/staff', requireRole('receptionist', 'admin'), upload.single('proof
       paymentStatus = isCash ? 'verified' : 'pending';
     }
 
+    const auditActor = getAuditActorLabel(req);
+    const paymentSource = isStaffRecorded
+      ? 'staff_recorded'
+      : (normalizedMethod === 'cash' ? 'staff_recorded' : 'patient_upload');
+
     await pool.query(
-      `INSERT INTO audit_logs (user_id, action, branch_id, details)
-       VALUES (?, 'payment_recorded_by_staff', ?, ?)`,
-      [req.user.user_id, appointment.branch_id, JSON.stringify({
-        payment_id: paymentId,
-        appointment_id: appointment.id,
-        payment_method: normalizedMethod,
-        amount: amountValue,
-        payment_source: isStaffRecorded ? 'staff_recorded' : undefined,
-      })]
+      `INSERT INTO audit_logs
+        (user_id, action, device_browser, log_status, branch_id, details)
+       VALUES (?, 'payment_recorded_by_staff', ?, 'success', ?, ?)`,
+      [
+        req.user.user_id,
+        formatAuditDeviceBrowser(req.headers['user-agent']),
+        appointment.branch_id,
+        JSON.stringify({
+          description: `${auditActor} recorded a payment for a completed appointment.`,
+          importantDetails: `Payment ID: ${paymentId} | Appointment ID: ${appointment.id} | Amount: PHP ${amountValue.toFixed(2)} | Method: ${normalizedMethod}`,
+          payment_id: paymentId,
+          appointment_id: appointment.id,
+          payment_method: normalizedMethod,
+          amount: amountValue,
+          payment_source: paymentSource,
+        }),
+      ]
     );
 
     if (!isStaffRecorded && paymentStatus === 'pending') {
@@ -676,9 +718,24 @@ router.patch('/:id/status', requireRole('admin', 'receptionist'), async (req, re
     );
 
     await pool.query(
-      `INSERT INTO audit_logs (user_id, action, details)
-       VALUES (?, 'payment_status_updated', ?)`,
-      [req.user.user_id, JSON.stringify({ payment_id: paymentId, status })]
+      `INSERT INTO audit_logs
+        (user_id, action, device_browser, log_status, branch_id, details)
+       VALUES (?, 'payment_status_updated', ?, 'success', ?, ?)`,
+      [
+        req.user.user_id,
+        formatAuditDeviceBrowser(req.headers['user-agent']),
+        existing[0].branch_id,
+        JSON.stringify({
+          description: status === 'verified'
+            ? `${getAuditActorLabel(req)} acknowledged the uploaded payment receipt.`
+            : `${getAuditActorLabel(req)} rejected the uploaded payment receipt.`,
+          importantDetails: `Payment ID: ${paymentId} | Appointment ID: ${existing[0].appointment_id} | Status: ${status}${status === 'rejected' && rejection_reason ? ` | Reason: ${rejection_reason}` : ''}`,
+          payment_id: paymentId,
+          appointment_id: existing[0].appointment_id,
+          status,
+          rejection_reason: status === 'rejected' ? rejection_reason || null : null,
+        }),
+      ]
     );
 
     try {
@@ -749,9 +806,19 @@ router.patch('/:id/reopen-upload', requireRole('admin', 'receptionist'), async (
     );
 
     await pool.query(
-      `INSERT INTO audit_logs (user_id, action, details)
-       VALUES (?, 'payment_receipt_reupload_enabled', ?)`,
-      [req.user.user_id, JSON.stringify({ payment_id: paymentId })]
+      `INSERT INTO audit_logs
+        (user_id, action, device_browser, log_status, branch_id, details)
+       VALUES (?, 'payment_receipt_reupload_enabled', ?, 'success', ?, ?)`,
+      [
+        req.user.user_id,
+        formatAuditDeviceBrowser(req.headers['user-agent']),
+        existing[0].branch_id,
+        JSON.stringify({
+          description: `${getAuditActorLabel(req)} enabled receipt re-upload for a rejected payment.`,
+          importantDetails: `Payment ID: ${paymentId} | Receipt upload status changed to pending.`,
+          payment_id: paymentId,
+        }),
+      ]
     );
 
     res.json({ message: 'Receipt upload has been re-enabled for this patient.' });
@@ -771,7 +838,7 @@ router.patch('/:id/amount', requireRole('admin', 'receptionist'), async (req, re
 
   try {
     const [existing] = await pool.query(
-      'SELECT id, branch_id, status FROM payments WHERE id = ?',
+      'SELECT id, branch_id, status, amount FROM payments WHERE id = ?',
       [paymentId]
     );
     if (existing.length === 0) return res.status(404).json({ message: 'Payment not found' });
@@ -793,9 +860,21 @@ router.patch('/:id/amount', requireRole('admin', 'receptionist'), async (req, re
     );
 
     await pool.query(
-      `INSERT INTO audit_logs (user_id, action, details)
-       VALUES (?, 'payment_amount_updated', ?)`,
-      [req.user.user_id, JSON.stringify({ payment_id: paymentId, amount })]
+      `INSERT INTO audit_logs
+        (user_id, action, device_browser, log_status, branch_id, details)
+       VALUES (?, 'payment_amount_updated', ?, 'success', ?, ?)`,
+      [
+        req.user.user_id,
+        formatAuditDeviceBrowser(req.headers['user-agent']),
+        existing[0].branch_id,
+        JSON.stringify({
+          description: `${getAuditActorLabel(req)} updated the amount of a pending payment.`,
+          importantDetails: `Payment ID: ${paymentId} | Previous amount: PHP ${Number(existing[0].amount || 0).toFixed(2)} | New amount: PHP ${amount.toFixed(2)}`,
+          payment_id: paymentId,
+          previous_amount: Number(existing[0].amount || 0),
+          amount,
+        }),
+      ]
     );
 
     res.json({ message: 'Payment amount updated.', amount });
