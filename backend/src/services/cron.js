@@ -1,6 +1,8 @@
+
 const cron = require('node-cron');
 const pool = require('../config/db');
 const { sendPushToUser } = require('./push');
+const { sendFollowUpReminderEmail } = require('./email');
 
 const CLINIC_TIMEZONE = 'Asia/Manila';
 
@@ -287,6 +289,113 @@ async function sendRecallReminders() {
   }
 }
 
+// FOLLOW-UP REMINDERS
+// Sends in-app, mobile push, and email reminders one day before the follow-up.
+async function sendFollowUpReminders() {
+  try {
+    const [followUps] = await pool.query(
+      `SELECT f.follow_up_id, f.patient_id, f.follow_up_date,
+              f.reason, f.notes, u.name AS patient_name, u.email
+       FROM follow_up_tbl f
+       INNER JOIN users u ON u.id = f.patient_id
+       WHERE f.status = 'Scheduled'
+         AND f.reminder_sent_at IS NULL
+         AND DATE(f.follow_up_date) = DATE_ADD(
+           DATE(CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', '+08:00')),
+           INTERVAL 1 DAY
+         )`
+    );
+
+    let sent = 0;
+
+    for (const followUp of followUps) {
+      const dateValue = followUp.follow_up_date;
+      const followUpDate = dateValue instanceof Date
+        ? dateValue.toLocaleDateString('en-PH', {
+            year: 'numeric',
+            month: 'long',
+            day: 'numeric',
+            timeZone: CLINIC_TIMEZONE,
+          })
+        : new Date(`${String(dateValue).slice(0, 10)}T00:00:00+08:00`).toLocaleDateString('en-PH', {
+            year: 'numeric',
+            month: 'long',
+            day: 'numeric',
+            timeZone: CLINIC_TIMEZONE,
+          });
+
+      const body = `Reminder: Your dental follow-up is scheduled for ${followUpDate}. Reason: ${followUp.reason}.`;
+
+      const notificationId = await createNotification(
+        followUp.patient_id,
+        'follow_up_reminder',
+        'Dental Follow-up Reminder',
+        body,
+        'follow_up',
+        followUp.follow_up_id
+      );
+
+      // Send mobile push notification.
+      try {
+        await sendPushToUser(followUp.patient_id, {
+          title: 'Dental Follow-up Reminder',
+          body,
+          data: {
+            type: 'follow_up_reminder',
+            follow_up_id: followUp.follow_up_id,
+            notification_id: notificationId,
+          },
+        });
+      } catch (pushError) {
+        console.error(
+          `[cron] Follow-up push notification failed for record ${followUp.follow_up_id}:`,
+          pushError.message
+        );
+      }
+
+      // Send email if the patient has an email address.
+      if (followUp.email) {
+        try {
+          await sendFollowUpReminderEmail({
+            to: followUp.email,
+            patientName: followUp.patient_name || 'Patient',
+            followUpDate,
+            reason: followUp.reason,
+          });
+        } catch (emailError) {
+          console.error(
+            `[cron] Follow-up email failed for record ${followUp.follow_up_id}:`,
+            emailError.message
+          );
+        }
+      } else {
+        console.warn(
+          `[cron] No email address found for patient ${followUp.patient_id}`
+        );
+      }
+
+      // Prevent duplicate reminders.
+      await pool.query(
+        `UPDATE follow_up_tbl
+         SET reminder_sent_at = NOW()
+         WHERE follow_up_id = ?`,
+        [followUp.follow_up_id]
+      );
+
+      sent++;
+    }
+
+    if (sent > 0) {
+      console.log(`[cron] Processed ${sent} follow-up reminders`);
+    }
+
+    return { sent };
+  } catch (err) {
+    console.error('[cron] Follow-up reminder error:', err);
+    return { error: err.message };
+  }
+}
+
 // EXPIRE ANNOUNCEMENTS
 async function expireAnnouncements() {
   try {
@@ -317,18 +426,18 @@ async function expireAnnouncements() {
 
 // START CRON JOBS
 function startCronJobs() {
-  // Appointment reminders every 5 minutes
+  // Appointment reminders every 5 minutes.
   cron.schedule('*/5 * * * *', async () => {
     console.log('[cron] Running appointment reminder job...');
     await sendAppointmentReminders();
   });
 
-  // Automatically mark appointments from previous clinic dates as No Show
+  // Automatically mark appointments from previous clinic dates as No Show.
   cron.schedule('* * * * *', async () => {
     await markMissedAppointments();
   });
 
-  // Daily patient recall reminders at 8:00 AM
+  // Daily patient recall reminders at 8:00 AM.
   cron.schedule('0 8 * * *', async () => {
     console.log('[cron] Running daily recall reminder job...');
     await sendRecallReminders();
@@ -336,7 +445,15 @@ function startCronJobs() {
     timezone: CLINIC_TIMEZONE,
   });
 
-  // Check expired announcements every minute
+  // Daily follow-up reminders at 8:00 AM.
+  cron.schedule('0 8 * * *', async () => {
+    console.log('[cron] Running follow-up reminder job...');
+    await sendFollowUpReminders();
+  }, {
+    timezone: CLINIC_TIMEZONE,
+  });
+
+  // Check expired announcements every minute.
   cron.schedule('* * * * *', async () => {
     console.log('[cron] Checking expired announcements...');
     await expireAnnouncements();
@@ -351,6 +468,7 @@ module.exports = {
   startCronJobs,
   sendAppointmentReminders,
   sendRecallReminders,
+  sendFollowUpReminders,
   expireAnnouncements,
   markMissedAppointments,
 };
