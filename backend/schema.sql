@@ -778,14 +778,14 @@ CREATE TABLE IF NOT EXISTS prescriptions_tbl (
     dosage VARCHAR(100) NOT NULL,
     frequency VARCHAR(150) NOT NULL,
     duration VARCHAR(100) NOT NULL,
-    instructions TEXT NOT NULL,
+    instructions TEXT NULL,
     prescribed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_prescription_patient (patient_id),
     INDEX idx_prescription_dentist (dentist_id),
     INDEX idx_prescription_date (prescribed_at),
     CONSTRAINT fk_prescription_patient FOREIGN KEY (patient_id) REFERENCES users(id) ON DELETE CASCADE,
     CONSTRAINT fk_prescription_dentist FOREIGN KEY (dentist_id) REFERENCES users(id) ON DELETE RESTRICT
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+); 
 
 CREATE TABLE IF NOT EXISTS follow_up_tbl (
     follow_up_id INT AUTO_INCREMENT PRIMARY KEY,
@@ -804,7 +804,7 @@ CREATE TABLE IF NOT EXISTS follow_up_tbl (
     INDEX idx_followup_reminder (reminder_sent_at),
     CONSTRAINT fk_followup_patient FOREIGN KEY (patient_id) REFERENCES users(id) ON DELETE CASCADE,
     CONSTRAINT fk_followup_dentist FOREIGN KEY (dentist_id) REFERENCES users(id) ON DELETE RESTRICT
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+);
 
 CREATE TABLE IF NOT EXISTS patient_notifications_tbl (
     notification_id INT AUTO_INCREMENT PRIMARY KEY,
@@ -821,4 +821,4 @@ CREATE TABLE IF NOT EXISTS patient_notifications_tbl (
     INDEX idx_notification_unread (patient_id, is_read),
     INDEX idx_notification_created (created_at),
     CONSTRAINT fk_patient_notification FOREIGN KEY (patient_id) REFERENCES users(id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) 
