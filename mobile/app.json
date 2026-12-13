@@ -29,7 +29,7 @@
         "backgroundColor": "#ffffff"
       },
       "package": "com.capstone.toothconnect",
-      "versionCode": 2,
+      "versionCode": 3,
       "softwareKeyboardLayoutMode": "resize"
     },
     "web": {

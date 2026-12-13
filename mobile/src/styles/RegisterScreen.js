@@ -582,6 +582,7 @@ const styles = StyleSheet.create({
   },
   selectModalContent: {
     width: '100%',
+    height: '72%',
     maxHeight: '80%',
     backgroundColor: '#ffffff',
     borderRadius: 16,
