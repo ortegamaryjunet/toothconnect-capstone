@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, ScrollView, RefreshControl, Alert } from 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '../auth/AuthContext';
+import confirmLogoutPrompt from '../utils/confirmLogout';
 import { listAppointments, cancelAppointment } from '../api/appointments';
 import { formatRelativeDate, formatTimeOnly } from '../utils/datetime';
 import { isCancellationLocked } from '../utils/appointments';
@@ -49,18 +50,7 @@ export default function PatientHomeScreen({ navigation }) {
   }
 
   function confirmLogout() {
-    Alert.alert(
-      'Logout?',
-      'Are you sure you want to logout?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Logout',
-          style: 'destructive',
-          onPress: logout,
-        },
-      ]
-    );
+    confirmLogoutPrompt(logout);
   }
 
   async function handleCancel(appointment) {

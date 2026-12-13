@@ -29,14 +29,25 @@ export function setOnAuthChange(callback) {
 }
 
 export async function saveRefreshToken(token) {
+  if (Platform.OS === 'web') {
+    globalThis.localStorage.setItem('refresh_token', token);
+    return;
+  }
   await SecureStore.setItemAsync('refresh_token', token);
 }
 
 export async function getRefreshToken() {
+  if (Platform.OS === 'web') {
+    return globalThis.localStorage.getItem('refresh_token');
+  }
   return SecureStore.getItemAsync('refresh_token');
 }
 
 export async function clearRefreshToken() {
+  if (Platform.OS === 'web') {
+    globalThis.localStorage.removeItem('refresh_token');
+    return;
+  }
   await SecureStore.deleteItemAsync('refresh_token');
 }
 

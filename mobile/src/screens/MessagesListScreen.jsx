@@ -18,6 +18,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '../auth/AuthContext';
+import confirmLogoutPrompt from '../utils/confirmLogout';
 import { listThreads, listMessageBranches } from '../api/messages';
 import { getBranchCity } from '../utils/branch';
 import styles from '../styles/MessagesListScreen';
@@ -198,21 +199,10 @@ export default function MessagesListScreen({ navigation }) {
   ).current;
 
   function confirmLogout() {
-    Alert.alert(
-      'Logout?',
-      'Are you sure you want to logout?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Logout',
-          style: 'destructive',
-          onPress: async () => {
-            closeSidebar();
-            await logout();
-          },
-        },
-      ]
-    );
+    confirmLogoutPrompt(async () => {
+      closeSidebar();
+      await logout();
+    });
   }
 
   const visibleThreads = threads.filter(t => {

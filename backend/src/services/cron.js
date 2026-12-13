@@ -3,6 +3,7 @@ const cron = require('node-cron');
 const pool = require('../config/db');
 const { sendPushToUser } = require('./push');
 const { sendFollowUpReminderEmail } = require('./email');
+const { createTreatmentNotification, sendTreatmentPush } = require('./treatmentCourseNotifications');
 
 const CLINIC_TIMEZONE = 'Asia/Manila';
 
@@ -28,6 +29,162 @@ function formatClinicTime(value) {
 function formatDentistName(name) {
   const cleanName = String(name || 'your dentist').trim();
   return cleanName.toLowerCase().startsWith('dr.') ? cleanName : `Dr. ${cleanName}`;
+}
+
+function getClinicTomorrowDate() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: CLINIC_TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  const tomorrow = new Date(`${values.year}-${values.month}-${values.day}T00:00:00.000Z`);
+  tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+  return tomorrow.toISOString().slice(0, 10);
+}
+
+function formatClinicDate(value) {
+  const date = value instanceof Date ? value.toISOString().slice(0, 10) : String(value).slice(0, 10);
+  return new Date(`${date}T00:00:00.000Z`).toLocaleDateString('en-PH', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+async function sendTreatmentReminders() {
+  const tomorrow = getClinicTomorrowDate();
+  let checkupRemindersSent = 0;
+  let installmentRemindersSent = 0;
+
+  try {
+    const [courses] = await pool.query(
+      `SELECT id, patient_id, treatment_name
+       FROM treatment_courses
+       WHERE status = 'active'
+         AND next_checkup_due = ?
+         AND (checkup_reminder_sent_for IS NULL OR checkup_reminder_sent_for <> next_checkup_due)`,
+      [tomorrow]
+    );
+
+    for (const course of courses) {
+      const conn = await pool.getConnection();
+      let notification;
+      try {
+        await conn.beginTransaction();
+        const [claim] = await conn.query(
+          `UPDATE treatment_courses
+           SET checkup_reminder_sent_for = ?
+           WHERE id = ? AND status = 'active' AND next_checkup_due = ?
+             AND (checkup_reminder_sent_for IS NULL OR checkup_reminder_sent_for <> next_checkup_due)`,
+          [tomorrow, course.id, tomorrow]
+        );
+        if (claim.affectedRows === 0) {
+          await conn.rollback();
+          continue;
+        }
+
+        const body = `Your ${course.treatment_name} checkup target is tomorrow, ${formatClinicDate(tomorrow)}. Please arrange or confirm your clinic visit; this target does not book an appointment.`;
+        const notificationId = await createTreatmentNotification(conn, {
+          userId: course.patient_id,
+          type: 'treatment_checkup_reminder',
+          title: 'Treatment checkup reminder',
+          body,
+          relatedId: course.id,
+        });
+        notification = {
+          userId: course.patient_id,
+          title: 'Treatment checkup reminder',
+          body,
+          data: {
+            type: 'treatment_checkup_reminder',
+            course_id: course.id,
+            notification_id: notificationId,
+          },
+        };
+        await conn.commit();
+      } catch (err) {
+        await conn.rollback().catch(() => {});
+        console.error('[cron] Treatment checkup reminder failed:', err.message);
+      } finally {
+        conn.release();
+      }
+      if (notification) {
+        await sendTreatmentPush(notification.userId, notification);
+        checkupRemindersSent += 1;
+      }
+    }
+
+    const [installments] = await pool.query(
+      `SELECT i.id, i.course_id, i.installment_number, i.due_date, i.amount,
+              c.patient_id, c.treatment_name
+       FROM treatment_course_installments i
+       JOIN treatment_courses c ON c.id = i.course_id
+       WHERE c.status = 'active' AND i.status = 'pending' AND i.due_date = ?
+         AND (i.reminder_sent_for_due_date IS NULL OR i.reminder_sent_for_due_date <> i.due_date)`,
+      [tomorrow]
+    );
+
+    for (const installment of installments) {
+      const conn = await pool.getConnection();
+      let notification;
+      try {
+        await conn.beginTransaction();
+        const [claim] = await conn.query(
+          `UPDATE treatment_course_installments
+           SET reminder_sent_for_due_date = ?
+           WHERE id = ? AND status = 'pending' AND due_date = ?
+             AND (reminder_sent_for_due_date IS NULL OR reminder_sent_for_due_date <> due_date)`,
+          [tomorrow, installment.id, tomorrow]
+        );
+        if (claim.affectedRows === 0) {
+          await conn.rollback();
+          continue;
+        }
+
+        const amount = Number(installment.amount).toFixed(2);
+        const body = `Your PHP ${amount} installment for ${installment.treatment_name} (#${installment.installment_number}) is due tomorrow, ${formatClinicDate(tomorrow)}.`;
+        const notificationId = await createTreatmentNotification(conn, {
+          userId: installment.patient_id,
+          type: 'treatment_installment_reminder',
+          title: 'Treatment installment due tomorrow',
+          body,
+          relatedId: installment.course_id,
+        });
+        notification = {
+          userId: installment.patient_id,
+          title: 'Treatment installment due tomorrow',
+          body,
+          data: {
+            type: 'treatment_installment_reminder',
+            course_id: installment.course_id,
+            installment_id: installment.id,
+            notification_id: notificationId,
+          },
+        };
+        await conn.commit();
+      } catch (err) {
+        await conn.rollback().catch(() => {});
+        console.error('[cron] Treatment installment reminder failed:', err.message);
+      } finally {
+        conn.release();
+      }
+      if (notification) {
+        await sendTreatmentPush(notification.userId, notification);
+        installmentRemindersSent += 1;
+      }
+    }
+
+    if (checkupRemindersSent || installmentRemindersSent) {
+      console.log(`[cron] Sent ${checkupRemindersSent} treatment checkup and ${installmentRemindersSent} installment reminders`);
+    }
+    return { checkup_reminders_sent: checkupRemindersSent, installment_reminders_sent: installmentRemindersSent };
+  } catch (err) {
+    console.error('[cron] Treatment reminder job failed:', err.message);
+    return { error: err.message };
+  }
 }
 
 // AUTOMATIC NO SHOW CHECKER
@@ -432,6 +589,12 @@ function startCronJobs() {
     await sendAppointmentReminders();
   });
 
+  cron.schedule('*/5 * * * *', async () => {
+    await sendTreatmentReminders();
+  }, {
+    timezone: CLINIC_TIMEZONE,
+  });
+
   // Automatically mark appointments from previous clinic dates as No Show.
   cron.schedule('* * * * *', async () => {
     await markMissedAppointments();
@@ -461,12 +624,24 @@ function startCronJobs() {
     timezone: CLINIC_TIMEZONE,
   });
 
+  cron.schedule('*/5 * * * *', async () => {
+    try {
+      await pool.query(
+        'UPDATE pending_registrations SET patient_intake = NULL WHERE expires_at <= NOW() AND patient_intake IS NOT NULL'
+      );
+    } catch (err) {
+      console.error('[cron] Expired patient registration cleanup failed:', err.message);
+    }
+  });
+
+
   console.log('[cron] Scheduled jobs started');
 }
 
 module.exports = {
   startCronJobs,
   sendAppointmentReminders,
+  sendTreatmentReminders,
   sendRecallReminders,
   sendFollowUpReminders,
   expireAnnouncements,

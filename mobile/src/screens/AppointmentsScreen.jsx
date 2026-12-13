@@ -112,6 +112,7 @@ export default function AppointmentsScreen({ navigation, route }) {
   const [appointments, setAppointments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [appointmentLoadError, setAppointmentLoadError] = useState('');
   const [filter, setFilter] = useState('all');
   const [expandedId, setExpandedId] = useState(null);
   const [activeAppointmentTab, setActiveAppointmentTab] = useState('upcoming');
@@ -178,6 +179,7 @@ export default function AppointmentsScreen({ navigation, route }) {
     setLoading(true);
     try {
       const data = await listAppointments();
+      setAppointmentLoadError('');
       const now = new Date();
       const visibleAppointments = data.filter(
         (a) =>
@@ -194,7 +196,8 @@ export default function AppointmentsScreen({ navigation, route }) {
       });
       setAppointments(visibleAppointments);
     } catch (err) {
-      // silent
+      console.error('Failed to load appointments:', err);
+      setAppointmentLoadError('Appointments could not load. Please check your connection and try again.');
     } finally {
       setLoading(false);
     }
@@ -863,6 +866,17 @@ export default function AppointmentsScreen({ navigation, route }) {
             {/* Appointment list */}
             {loading ? (
               <Text style={styles.loadingText}>Loading...</Text>
+            ) : appointmentLoadError ? (
+              <View style={styles.emptyState}>
+                <Text style={styles.emptyText}>{appointmentLoadError}</Text>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  onPress={fetchAppointments}
+                  style={[styles.filterChip, styles.filterChipActive, { marginTop: 14 }]}
+                >
+                  <Text style={[styles.filterChipText, styles.filterChipTextActive]}>Retry</Text>
+                </TouchableOpacity>
+              </View>
             ) : filtered.length === 0 ? (
               <View style={styles.emptyState}>
                 <Text style={styles.emptyText}>

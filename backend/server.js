@@ -182,6 +182,9 @@ app.use('/api/dentist-dashboard', dentistDashboardRoutes);
 const treatmentPlanRoutes = require('./src/routes/treatmentPlans');
 app.use('/api/treatment-plans', treatmentPlanRoutes);
 
+const treatmentCourseRoutes = require('./src/routes/treatmentCourses');
+app.use('/api/treatment-courses', treatmentCourseRoutes);
+
 const aiRoutes = require('./src/routes/ai');
 app.use('/api/ai', aiRoutes);
 
@@ -265,8 +268,52 @@ pool.query(
   });
 });
 
-pool.query('DROP TABLE IF EXISTS risk_assessments')
-  .catch((err) => console.error('[migration] Failed to drop risk_assessments:', err.message));
+const ensureUserColumn = async (name, definition) => {
+  const [rows] = await pool.query('SHOW COLUMNS FROM users LIKE ?', [name]);
+  if (rows.length === 0) {
+    await pool.query(`ALTER TABLE users ADD COLUMN \`${name}\` ${definition}`);
+  }
+};
+
+(async () => {
+  try {
+    await ensureUserColumn('failed_login_attempts', 'INT NOT NULL DEFAULT 0');
+    await ensureUserColumn('login_lockout_until', 'DATETIME NULL');
+    await ensureUserColumn('login_lockout_duration_min', 'INT NOT NULL DEFAULT 15');
+  } catch (err) {
+    console.error('[migration] login lockout columns:', err.message);
+  }
+})();
+
+const ensurePaymentColumn = async (name, definition) => {
+  const [rows] = await pool.query('SHOW COLUMNS FROM payments LIKE ?', [name]);
+  if (rows.length === 0) {
+    await pool.query(`ALTER TABLE payments ADD COLUMN \`${name}\` ${definition}`);
+  }
+};
+
+(async () => {
+  try {
+    await ensurePaymentColumn('amount_received', 'DECIMAL(10,2) NULL');
+    await ensurePaymentColumn(
+      'payment_source',
+      "ENUM('patient_upload','staff_recorded') NOT NULL DEFAULT 'patient_upload'"
+    );
+    await ensurePaymentColumn('proof_image_url', 'VARCHAR(500) NULL');
+    await ensurePaymentColumn('proof_image_public_id', 'VARCHAR(255) NULL');
+    await ensurePaymentColumn('proof_image_file_name', 'VARCHAR(255) NULL');
+    await ensurePaymentColumn('proof_image_mime_type', 'VARCHAR(100) NULL');
+    await ensurePaymentColumn('recorded_by', 'INT NULL');
+    await ensurePaymentColumn('recorded_at', 'DATETIME NULL');
+  } catch (err) {
+    console.error('[migration] payment tracking columns:', err.message);
+  }
+})();
+
+if (process.env.DROP_RISK_ASSESSMENTS_ON_STARTUP === 'true') {
+  pool.query('DROP TABLE IF EXISTS risk_assessments')
+    .catch((err) => console.error('[migration] Failed to drop risk_assessments:', err.message));
+}
 
 pool.query(`ALTER TABLE patient_profile MODIFY COLUMN address VARCHAR(255) NULL`)
 
@@ -291,6 +338,7 @@ pool.query(`ALTER TABLE patient_profile MODIFY COLUMN address VARCHAR(255) NULL`
   `ALTER TABLE patient_profile ADD COLUMN physician_office_number VARCHAR(30) NULL`,
   `ALTER TABLE patient_profile ADD COLUMN previous_dentist VARCHAR(100) NULL`,
   `ALTER TABLE patient_profile ADD COLUMN last_dental_visit VARCHAR(100) NULL`,
+  `ALTER TABLE patient_profile ADD COLUMN intake_data JSON NULL`,
 ].forEach(sql => {
   pool.query(sql).catch(err => {
     if (err.errno !== 1060) {
@@ -298,6 +346,13 @@ pool.query(`ALTER TABLE patient_profile MODIFY COLUMN address VARCHAR(255) NULL`
     }
   });
 });
+
+pool.query(`ALTER TABLE pending_registrations ADD COLUMN patient_intake JSON NULL`)
+  .catch(err => {
+    if (err.errno !== 1060) {
+      console.error('[migration] pending_registrations patient_intake:', err.message);
+    }
+  });
 
 pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_photo_url VARCHAR(500) NULL AFTER status`)
   .catch(() => {

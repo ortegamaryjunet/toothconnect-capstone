@@ -7,7 +7,9 @@ import { listPayments } from '../api/payments';
 import { getTreatmentPlansByPatient } from '../api/treatmentPlans';
 import api from '../api/axios';
 import createRecepPatientProfileStyles from '../styles/RecepPatientProfile';
+import { formatMedicalConditions } from '../utils/patientIntakeDisplay';
 import TreatmentPlan from './DentistTreatmentPlan';
+import TreatmentCourseManager from './TreatmentCourseManager';
 
 const rowsPerPage = 10;
 
@@ -763,6 +765,7 @@ export default function RecepPatientProfile() {
             </div>
 
             <TreatmentPlan patientId={patientId} isMobile={isMobile} />
+            <TreatmentCourseManager patientId={patientId} />
           </section>
         )}
       </main>
@@ -910,7 +913,7 @@ function mapPatientInfo(profile = {}) {
     specialty: profile.physician_specialty || 'No details found',
     officeAddress: profile.physician_office_address || 'No details found',
     officeNumber: profile.physician_office_number || 'No details found',
-    healthConditions: splitList(profile.medical_conditions),
+    healthConditions: formatMedicalConditions(profile.medical_conditions),
   };
 }
 
@@ -1348,13 +1351,6 @@ function mapPaymentStatus(status) {
   if (status === 'verified') return 'Paid';
   if (status === 'rejected') return 'Failed';
   return 'Pending';
-}
-
-function splitList(value) {
-  return String(value || '')
-    .split(/\n|,/)
-    .map((item) => item.trim())
-    .filter(Boolean);
 }
 
 function extractLine(value, label) {

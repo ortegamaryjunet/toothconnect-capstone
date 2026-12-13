@@ -120,11 +120,9 @@ const createFollowUp = async (req, res) => {
     try {
       const pushResult = await sendFollowUpNotification({
         patientId: patient_id,
-        title: 'New Follow-up Schedule',
-        body: `Your follow-up is scheduled for ${follow_up_date}.`,
-        data: {
-          follow_up_id: result.insertId,
-        },
+        followUpId: result.insertId,
+        followUpDate: follow_up_date,
+        reason: reason.trim(),
       });
 
       pushSent = Boolean(pushResult?.sent);

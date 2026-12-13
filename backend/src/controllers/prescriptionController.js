@@ -119,11 +119,8 @@ const createPrescription = async (req, res) => {
     try {
       const pushResult = await sendPrescriptionNotification({
         patientId: patient_id,
-        title: 'New Prescription',
-        body: `A new prescription for ${medicine_name} is available.`,
-        data: {
-          prescription_id: result.insertId,
-        },
+        prescriptionId: result.insertId,
+        medicine: medicine_name,
       });
 
       pushSent = Boolean(pushResult?.sent);

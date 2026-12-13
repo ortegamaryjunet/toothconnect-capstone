@@ -62,7 +62,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 30,
     borderBottomLeftRadius: 20,
     borderBottomRightRadius: 20,
-    paddingHorizontal: 34,
+    paddingHorizontal: 18,
     paddingTop: 22,
     paddingBottom: 34,
     minHeight: 420,
@@ -124,6 +124,171 @@ const styles = StyleSheet.create({
     fontFamily: Platform.OS === "ios" ? "Georgia" : "serif",
   },
 
+  sectionHeading: {
+    marginTop: 22,
+    marginBottom: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    backgroundColor: '#f4f7fb',
+    borderWidth: 1,
+    borderColor: '#d7e0ec',
+    color: '#21344d',
+    fontSize: 16,
+    fontWeight: '800',
+  },
+
+  subsectionHeading: {
+    color: '#916100',
+    fontSize: 14,
+    fontWeight: '800',
+    marginTop: 16,
+    marginBottom: 4,
+  },
+
+  profileField: {
+    marginBottom: 3,
+  },
+
+  profileLabel: {
+    color: '#29384b',
+    fontSize: 13,
+    fontWeight: '700',
+    marginTop: 8,
+    marginBottom: 5,
+  },
+
+  fieldErrorText: {
+    color: '#a92727',
+    fontSize: 12,
+    fontWeight: '700',
+    marginTop: 4,
+    marginBottom: 3,
+  },
+
+  profileMultiline: {
+    minHeight: 76,
+    paddingTop: 10,
+  },
+
+  nestedSection: {
+    padding: 12,
+    marginTop: 6,
+    borderWidth: 1,
+    borderColor: '#d7e0ec',
+    borderRadius: 8,
+    backgroundColor: '#f8fafc',
+  },
+
+  checkOption: {
+    minHeight: 46,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    marginBottom: 7,
+    borderWidth: 1,
+    borderColor: '#d8dfeb',
+    borderRadius: 9,
+    backgroundColor: '#ffffff',
+  },
+
+  checkOptionActive: {
+    borderColor: '#bf8500',
+    backgroundColor: '#fff6df',
+  },
+
+  checkIndicator: {
+    width: 23,
+    height: 23,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 11,
+    borderWidth: 1.5,
+    borderColor: '#a97912',
+    borderRadius: 6,
+    backgroundColor: '#ffffff',
+  },
+
+  checkIndicatorActive: {
+    borderColor: '#bd8000',
+    backgroundColor: '#bd8000',
+  },
+
+  checkIndicatorMark: {
+    color: '#ffffff',
+    fontSize: 15,
+    fontWeight: '900',
+    lineHeight: 18,
+  },
+
+  checkOptionText: {
+    color: '#26374d',
+    fontSize: 14,
+    fontWeight: '600',
+    flexShrink: 1,
+  },
+
+  checkOptionTextActive: {
+    color: '#855b00',
+    fontWeight: '700',
+  },
+
+  choiceRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 4,
+  },
+
+  choiceButton: {
+    minHeight: 40,
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    borderWidth: 1,
+    borderColor: '#c8d2df',
+    borderRadius: 8,
+    backgroundColor: '#ffffff',
+  },
+
+  smallChoice: {
+    minHeight: 36,
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderColor: '#c8d2df',
+    borderRadius: 8,
+    backgroundColor: '#ffffff',
+  },
+
+  choiceButtonActive: {
+    borderColor: '#c98904',
+    backgroundColor: '#fff3d6',
+  },
+
+  choiceText: {
+    color: '#29384b',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+
+  choiceTextActive: {
+    color: '#835800',
+  },
+
+  questionRow: {
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#e7ebf0',
+  },
+
+  questionText: {
+    color: '#29384b',
+    fontSize: 14,
+    lineHeight: 19,
+    fontWeight: '600',
+  },
+
   labelError: {
     color: "#9b2c2c",
   },
@@ -139,6 +304,31 @@ const styles = StyleSheet.create({
     color: "#2f2f2f",
     marginBottom: 4,
     minHeight: 46,
+  },
+
+  selectInput: {
+    minHeight: 46,
+    borderRadius: 4,
+    borderWidth: 1.5,
+    borderColor: '#d8c58a',
+    backgroundColor: '#ffffff',
+    paddingHorizontal: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  selectInputText: {
+    color: '#2f2f2f',
+    fontSize: 15,
+  },
+  selectPlaceholder: {
+    color: '#8a8a8a',
+  },
+  selectChevron: {
+    color: '#9b6b00',
+    fontSize: 19,
+    fontWeight: '800',
+    marginLeft: 12,
   },
 
   inputError: {
@@ -389,6 +579,39 @@ const styles = StyleSheet.create({
     backgroundColor: '#ffffff',
     borderRadius: 16,
     padding: 20,
+  },
+  selectModalContent: {
+    width: '100%',
+    maxHeight: '80%',
+    backgroundColor: '#ffffff',
+    borderRadius: 16,
+    padding: 20,
+  },
+  selectOption: {
+    minHeight: 46,
+    paddingHorizontal: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#efe6cf',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  selectOptionSelected: {
+    backgroundColor: '#fff7df',
+  },
+  selectOptionText: {
+    color: '#2f2f2f',
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  selectOptionTextSelected: {
+    color: '#9b6b00',
+    fontWeight: '800',
+  },
+  selectOptionCheck: {
+    color: '#b77c00',
+    fontSize: 18,
+    fontWeight: '900',
   },
   modalTitle: {
     fontSize: 20,

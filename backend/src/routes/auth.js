@@ -1441,8 +1441,15 @@ router.patch('/branches/:id', authenticate, requireRole('admin'), async (req, re
 
 router.post('/register/start', async (req, res) => {
   const { email, name, password, phone, branch_id, platform = 'mobile', is_resend = false } = req.body;
+  const patientIntake = req.body.patient_intake && typeof req.body.patient_intake === 'object' && !Array.isArray(req.body.patient_intake)
+    ? req.body.patient_intake
+    : null;
+  const patientIntakeJson = patientIntake ? JSON.stringify(patientIntake) : null;
   if (!email || !name || !password) {
     return res.status(400).json({ message: 'Email, name, and password are required' });
+  }
+  if (String(name).trim().length > 100) {
+    return res.status(400).json({ message: 'Name must be 100 characters or fewer.' });
   }
   if (password.length < 8) {
     return res.status(400).json({ message: 'Password must be at least 8 characters' });
@@ -1450,6 +1457,31 @@ router.post('/register/start', async (req, res) => {
 
   if (!branch_id) {
     return res.status(400).json({ message: 'branch_id is required' });
+  }
+
+  if (req.body.patient_intake != null && (!patientIntake || patientIntakeJson.length > 30000)) {
+    return res.status(400).json({ message: 'Patient information is invalid or too large.' });
+  }
+
+  if (patientIntake) {
+    const contact = String(patientIntake.contact_number || '').trim();
+    const contactDigits = contact.replace(/\D/g, '');
+    const birthday = String(patientIntake.birthday || '');
+    const birthdayDate = /^\d{4}-\d{2}-\d{2}$/.test(birthday) ? new Date(`${birthday}T00:00:00Z`) : null;
+    const validBirthday = birthdayDate && !Number.isNaN(birthdayDate.getTime()) && birthdayDate.toISOString().slice(0, 10) === birthday && birthdayDate <= new Date();
+    const effectiveDate = String(patientIntake.effective_date || '');
+    const effectiveDateValue = /^\d{4}-\d{2}-\d{2}$/.test(effectiveDate) ? new Date(`${effectiveDate}T00:00:00Z`) : null;
+    const validEffectiveDate = !effectiveDate || (effectiveDateValue && !Number.isNaN(effectiveDateValue.getTime()) && effectiveDateValue.toISOString().slice(0, 10) === effectiveDate);
+    const ageValue = patientIntake.age == null || patientIntake.age === '' ? null : Number(patientIntake.age);
+    if (!patientIntake.first_name || !patientIntake.last_name || !validBirthday ||
+        !['Female', 'Male'].includes(patientIntake.gender) ||
+        !['Single', 'Married', 'Widowed', 'Divorced', 'Separated'].includes(patientIntake.civil_status) ||
+        contactDigits.length < 7 || contactDigits.length > 15 || !/^[+0-9()\s-]+$/.test(contact) ||
+        !String(patientIntake.home_address || '').trim() ||
+        ageValue === null || !Number.isInteger(ageValue) || ageValue < 0 || ageValue > 130 ||
+        !validEffectiveDate) {
+      return res.status(400).json({ message: 'Please check the required patient information and correct any invalid values.' });
+    }
   }
 
   const [branchCheck] = await pool.query('SELECT id FROM branches WHERE id = ?', [branch_id]);
@@ -1534,15 +1566,15 @@ router.post('/register/start', async (req, res) => {
     if (is_resend && activePendings.length > 0) {
       await pool.query(
         `UPDATE pending_registrations
-         SET name = ?, phone = ?, branch_id = ?, password_hash = ?, expires_at = ?
+         SET name = ?, phone = ?, branch_id = ?, password_hash = ?, patient_intake = ?, expires_at = ?
          WHERE id = ?`,
-        [name, phone || null, branch_id, passwordHash, pendingExpires, activePendings[0].id]
+        [name, phone || null, branch_id, passwordHash, patientIntakeJson, pendingExpires, activePendings[0].id]
       );
     } else {
       await pool.query(`DELETE FROM pending_registrations WHERE LOWER(email) = ? AND intended_role = 'patient'`, [normalizedEmail]);
       await pool.query(
-        `INSERT INTO pending_registrations (email, name, phone, branch_id, password_hash, intended_role, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [normalizedEmail, name, phone || null, branch_id, passwordHash, 'patient', pendingExpires]
+        `INSERT INTO pending_registrations (email, name, phone, branch_id, password_hash, intended_role, expires_at, patient_intake) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [normalizedEmail, name, phone || null, branch_id, passwordHash, 'patient', pendingExpires, patientIntakeJson]
       );
     }
 
@@ -1674,33 +1706,90 @@ router.post('/register/verify', async (req, res) => {
     }
     const pending = pendings[0];
 
-    const [result] = await pool.query(
-      `INSERT INTO users (role, name, email, password_hash, phone, email_verified)
-       VALUES ('patient', ?, ?, ?, ?, TRUE)`,
-      [pending.name, normalizedEmail, pending.password_hash, pending.phone]
-    );
-    const userId = result.insertId;
-    const patientBranchId = pending.branch_id;
+    const connection = await pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      const [result] = await connection.query(
+        `INSERT INTO users (role, name, email, password_hash, phone, email_verified)
+         VALUES ('patient', ?, ?, ?, ?, TRUE)`,
+        [pending.name, normalizedEmail, pending.password_hash, pending.phone]
+      );
+      const userId = result.insertId;
+      const patientBranchId = pending.branch_id;
+      let patientIntake = pending.patient_intake || null;
+      if (typeof patientIntake === 'string') {
+        try {
+          patientIntake = JSON.parse(patientIntake);
+        } catch {
+          patientIntake = null;
+        }
+      }
+
+      if (patientIntake && typeof patientIntake === 'object' && !Array.isArray(patientIntake)) {
+        const fullName = String(patientIntake.full_name || pending.name).trim().slice(0, 100);
+        const contact = String(patientIntake.contact_number || pending.phone || '').trim().slice(0, 30);
+        const medicalSummary = JSON.stringify({
+          medicalHistory: patientIntake.medical_history || {},
+          healthConditions: patientIntake.health_conditions || [],
+          "women'sHealth": patientIntake.womens_health || {},
+        });
+        const dentalSummary = JSON.stringify({
+          none: Boolean(patientIntake.dental_history_none),
+          previousDentist: patientIntake.previous_dentist || '',
+          lastDentalVisit: patientIntake.last_dental_visit || '',
+        });
+        await connection.query(
+          `INSERT INTO patient_profile (
+             user_id, full_name, email, contact_number, address, birthday, age,
+             nationality, occupation, sex, civil_status, medical_conditions, allergies,
+             medications, dental_history, intake_data
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            userId,
+            fullName,
+            normalizedEmail,
+            contact,
+            String(patientIntake.home_address || '').trim().slice(0, 255),
+            patientIntake.birthday || null,
+            patientIntake.age === '' || patientIntake.age == null ? null : Number(patientIntake.age),
+            String(patientIntake.nationality || '').trim().slice(0, 100) || null,
+            String(patientIntake.occupation || '').trim().slice(0, 100) || null,
+            patientIntake.gender || null,
+            patientIntake.civil_status,
+            medicalSummary,
+            JSON.stringify(patientIntake.allergies || []),
+            JSON.stringify(patientIntake.medications || {}),
+            dentalSummary,
+            JSON.stringify(patientIntake),
+          ]
+        );
+      }
 
       if (patientBranchId) {
-        await pool.query(
+        await connection.query(
           'UPDATE users SET home_branch_id = ? WHERE id = ?',
           [patientBranchId, userId]
         );
-        await pool.query(
+        await connection.query(
           'INSERT INTO user_branches (user_id, branch_id) VALUES (?, ?)',
           [userId, patientBranchId]
         );
       }
 
-    await pool.query(`DELETE FROM pending_registrations WHERE LOWER(email) = ?`, [normalizedEmail]);
+      await connection.query(`DELETE FROM pending_registrations WHERE LOWER(email) = ?`, [normalizedEmail]);
+      await connection.query('UPDATE otp_codes SET consumed_at = NOW() WHERE id = ?', [otp.id]);
+      await connection.commit();
+    } catch (transactionError) {
+      await connection.rollback();
+      throw transactionError;
+    } finally {
+      connection.release();
+    }
 
-    await pool.query('UPDATE otp_codes SET consumed_at = NOW() WHERE id = ?', [otp.id]);
-
-  res.json({
-    message: 'Registration successful. Please log in.',
-    email: normalizedEmail,
-  });
+    res.json({
+      message: 'Registration successful. Please log in.',
+      email: normalizedEmail,
+    });
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: 'Server error' });

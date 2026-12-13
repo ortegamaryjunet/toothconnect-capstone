@@ -155,6 +155,64 @@ export default StyleSheet.create({
     textAlign: 'center',
     paddingVertical: 8,
   },
+  courseItem: {
+    marginTop: 12,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: DIVIDER,
+  },
+  courseItemFirst: {
+    marginTop: 0,
+    paddingTop: 0,
+    borderTopWidth: 0,
+  },
+  courseHeadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    columnGap: 8,
+  },
+  courseName: {
+    flex: 1,
+    color: TEXT,
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  courseInfo: {
+    color: TEXT_MID,
+    fontSize: 13,
+    lineHeight: 19,
+    marginTop: 3,
+  },
+  courseError: {
+    color: '#b42332',
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  courseNotes: {
+    color: TEXT,
+    fontSize: 13,
+    lineHeight: 19,
+    marginTop: 8,
+  },
+  courseInstallments: {
+    marginTop: 10,
+    paddingTop: 9,
+    borderTopWidth: 1,
+    borderTopColor: DIVIDER,
+  },
+  courseInstallmentsTitle: {
+    color: GOLD,
+    fontSize: 13,
+    fontWeight: '800',
+    marginBottom: 3,
+  },
+  courseInstallment: {
+    color: TEXT_MID,
+    fontSize: 12,
+    lineHeight: 19,
+    paddingVertical: 2,
+  },
 
   // ── History items ────────────────────────────────────────
   historyItem: {

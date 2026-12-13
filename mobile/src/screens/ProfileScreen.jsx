@@ -21,6 +21,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useAuth } from "../auth/AuthContext";
+import confirmLogoutPrompt from "../utils/confirmLogout";
 import { getMyPatientProfile, saveMyPatientProfile } from "../api/patients";
 import { getUnreadCount } from "../api/notifications";
 import { formatErrorText } from "../utils/errors";
@@ -56,6 +57,44 @@ const CIVIL_STATUSES = [
   "Separated",
 ];
 
+const RELIGIONS = [
+  "Catholic",
+  "Christian",
+  "Islam",
+  "Iglesia ni Cristo",
+  "Buddhism",
+  "Hinduism",
+  "Other",
+];
+
+const OCCUPATIONS = [
+  "Student",
+  "Employed",
+  "Self-employed",
+  "Unemployed",
+  "Homemaker",
+  "Retired",
+  "Other",
+];
+
+const ALLERGY_OPTIONS = [
+  "Local Anesthetic",
+  "Penicillin",
+  "Antibiotics",
+  "Sulfa drugs",
+  "Latex",
+];
+
+const HEALTH_CONDITIONS = [
+  "High Blood Pressure", "Low Blood Pressure", "Epilepsy/Convulsions", "AIDS/HIV", "STD",
+  "Stomach Troubles/Ulcers", "Fainting/Seizures", "Rapid Weight Loss", "Radiation Therapy",
+  "Joint Replacement/Implant", "Heart Surgery", "Heart Attack", "Thyroid Problem",
+  "Heart Disease", "Heart Murmur", "Hepatitis/Liver Disease", "Rheumatic Fever",
+  "Hay Fever/Allergies", "Respiratory Problems", "Hepatitis/Jaundice", "Tuberculosis",
+  "Kidney Disease", "Diabetes", "Chest Pain", "Stroke", "Anemia", "Angina", "Asthma",
+  "Emphysema", "Blood Diseases", "Head Injuries", "Arthritis/Rheumatism",
+];
+
 const PHONE_COUNTRIES = [
   { country: "PH", callingCode: "63", min: 10, max: 10, placeholder: "9123456789" },
   { country: "US", callingCode: "1", min: 10, max: 10, placeholder: "2015550123" },
@@ -69,7 +108,6 @@ const PHONE_COUNTRIES = [
 ];
 
 const REQUIRED_PROFILE_FIELDS = [
-  "fullName",
   "birthday",
   "nationality",
   "homeAddress",
@@ -81,15 +119,20 @@ const REQUIRED_PROFILE_FIELDS = [
 ];
 
 const REQUIRED_FIELD_MESSAGE = "This field is required.";
+const REQUIRED_PROFILE_MESSAGES = {
+  birthday: "Birthday is required.",
+  nationality: "Please select your nationality.",
+  homeAddress: "Home address is required.",
+  occupation: "Please select your occupation.",
+  sex: "Please select your gender.",
+  contact: "Contact number is required.",
+  email: "Email address is required.",
+  civilStatus: "Please select your civil status.",
+};
 const NO_NUMBERS_MESSAGE = "Numbers are not allowed.";
 const NO_NUMBER_PROFILE_FIELDS = [
-  "fullName",
   "occupation",
   "emergencyContactName",
-  "medicalConditions",
-  "allergies",
-  "medications",
-  "dentalHistory",
 ];
 
 function getPhoneCountry(country) {
@@ -192,6 +235,205 @@ function toApiDate(value) {
   return `${match[3]}-${match[1]}-${match[2]}`;
 }
 
+function isValidIsoDate(value) {
+  const match = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return false;
+  const [, year, month, day] = match.map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+function parseIntakeRecord(value) {
+  if (!value) return {};
+  if (typeof value === "object" && !Array.isArray(value)) return value;
+
+  try {
+    const parsed = JSON.parse(value);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function intakeFromProfile(profile = {}) {
+  const saved = parseIntakeRecord(profile.intake_data);
+  const medicalStored = parseStructuredValue(profile.medical_conditions) || {};
+  const allergyStored = parseStructuredValue(profile.allergies) || {};
+  const medicationStored = parseStructuredValue(profile.medications) || {};
+  const dentalStored = parseStructuredValue(profile.dental_history) || {};
+  const oldName = String(profile.full_name || profile.name || saved.full_name || "").trim();
+  const nameParts = oldName.split(/\s+/).filter(Boolean);
+  const savedAllergies = saved.allergies ?? allergyStored;
+  const allergyValues = Array.isArray(savedAllergies)
+    ? savedAllergies
+    : Array.isArray(savedAllergies?.selected)
+      ? savedAllergies.selected
+      : [];
+  const medicalHistory = saved.medical_history || medicalStored.medicalHistory || {};
+  const medication = saved.medications || medicationStored || {};
+  const dental = saved.dental_history || dentalStored || {};
+  const rawConditions = Array.isArray(saved.health_conditions)
+    ? saved.health_conditions
+    : Array.isArray(medicalStored.healthConditions)
+      ? medicalStored.healthConditions
+      : [];
+  const otherCondition = rawConditions.find((item) => String(item).startsWith("Other: "));
+
+  return {
+    ...saved,
+    first_name: saved.first_name || nameParts[0] || "",
+    middle_name: saved.middle_name || (nameParts.length > 2 ? nameParts.slice(1, -1).join(" ") : ""),
+    last_name: saved.last_name || (nameParts.length > 1 ? nameParts[nameParts.length - 1] : ""),
+    nickname: saved.nickname || "",
+    suffix: saved.suffix || "",
+    religion: saved.religion || "",
+    dental_insurance: saved.dental_insurance || "",
+    effective_date: saved.effective_date || "",
+    office_number: saved.office_number || "",
+    is_minor: Boolean(saved.is_minor),
+    guardian_name: saved.guardian_name || "",
+    guardian_occupation: saved.guardian_occupation || "",
+    referral: saved.referral || "",
+    consultation_reason: saved.consultation_reason || "",
+    no_medical_history: Boolean(saved.no_medical_history || medicalHistory.no_medical_history),
+    medical_history: medicalHistory,
+    illness_details: saved.illness_details || "",
+    hospitalization_details: saved.hospitalization_details || "",
+    medication_details: saved.medication_details || medication.details || "",
+    tobacco_details: saved.tobacco_details || "",
+    physician_name: saved.physician_name || "",
+    physician_specialty: saved.physician_specialty || "",
+    physician_office_address: saved.physician_office_address || "",
+    physician_office_number: saved.physician_office_number || "",
+    no_allergies: Boolean(saved.no_allergies),
+    allergies: allergyValues,
+    allergy_other_selected: Boolean(saved.allergy_other_selected || savedAllergies?.other),
+    allergy_other: saved.allergy_other || savedAllergies?.other || "",
+    medications: medication,
+    health_conditions: rawConditions.filter((item) => !String(item).startsWith("Other: ")),
+    health_condition_other_selected: Boolean(saved.health_condition_other_selected || otherCondition),
+    health_condition_other: saved.health_condition_other || String(otherCondition || "").replace(/^Other:\s*/, ""),
+    dental_history_none: Boolean(saved.dental_history_none || dental.none),
+    previous_dentist: saved.previous_dentist || dental.previousDentist || "",
+    last_dental_visit: saved.last_dental_visit || dental.lastDentalVisit || "",
+    womens_health: saved.womens_health || medicalStored["women'sHealth"] || {
+      pregnant: null,
+      nursing: null,
+      birth_control: null,
+    },
+  };
+}
+
+function parseStructuredValue(value) {
+  if (value && typeof value === "object") return value;
+  if (typeof value !== "string" || !value.trim()) return null;
+
+  try {
+    const parsed = JSON.parse(value);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function readableStoredValue(value, fallback) {
+  const structured = parseStructuredValue(value);
+  if (structured) return fallback;
+  return String(value || "").trim() || fallback;
+}
+
+function formatMedicalHistory(intake, stored = {}) {
+  const medical = intake.medical_history || stored.medicalHistory || {};
+  if (intake.no_medical_history || medical.no_medical_history) {
+    return "No medical history reported.";
+  }
+
+  const labels = [
+    ["good_health", "Good health"],
+    ["under_treatment", "Under medical treatment"],
+    ["serious_illness", "Serious illness or operation"],
+    ["hospitalized", "Previously hospitalized"],
+    ["taking_medication", "Taking medication"],
+    ["tobacco", "Uses tobacco"],
+    ["substances", "Uses alcohol or other substances"],
+  ];
+  const lines = labels
+    .filter(([key]) => medical[key] === true || medical[key] === false)
+    .map(([key, label]) => `${label}: ${medical[key] ? "Yes" : "No"}`);
+
+  const details = [
+    ["Illness or operation", intake.illness_details],
+    ["Hospitalization", intake.hospitalization_details],
+    ["Medication details", intake.medication_details || intake.medications?.details],
+    ["Tobacco use", intake.tobacco_details],
+    ["Physician", intake.physician_name],
+    ["Physician specialty", intake.physician_specialty],
+    ["Physician office", intake.physician_office_address],
+    ["Physician office number", intake.physician_office_number],
+  ];
+  details.forEach(([label, value]) => {
+    if (String(value || "").trim()) lines.push(`${label}: ${String(value).trim()}`);
+  });
+
+  const conditions = intake.health_conditions || stored.healthConditions || [];
+  if (Array.isArray(conditions) && conditions.length) {
+    lines.push(`Health conditions: ${conditions.join(", ")}`);
+  }
+
+  const womensHealth = intake.womens_health || stored["women'sHealth"] || {};
+  if (intake.gender === "Female") {
+    [
+      ["pregnant", "Pregnant"],
+      ["nursing", "Nursing"],
+      ["birth_control", "Taking birth control"],
+    ].forEach(([key, label]) => {
+      if (womensHealth[key] === true || womensHealth[key] === false) {
+        lines.push(`${label}: ${womensHealth[key] ? "Yes" : "No"}`);
+      }
+    });
+  }
+
+  return lines.join("\n");
+}
+
+function formatAllergies(intake, stored) {
+  const allergyData = intake.allergies ?? stored;
+  const selected = Array.isArray(allergyData)
+    ? allergyData
+    : Array.isArray(allergyData?.selected)
+      ? allergyData.selected
+      : [];
+  const other = Array.isArray(allergyData) ? intake.allergy_other : allergyData?.other;
+
+  if (intake.no_allergies) return "No known allergies.";
+  const values = [...selected, ...(String(other || "").trim() ? [String(other).trim()] : [])];
+  return values.length ? values.join(", ") : "";
+}
+
+function formatMedications(intake, stored) {
+  const medication = intake.medications || stored || {};
+  const taking = medication.taking ?? intake.medical_history?.taking_medication;
+  const details = String(medication.details || intake.medication_details || "").trim();
+
+  if (taking === false) return "Not taking medication.";
+  if (taking === true) return details ? `Taking medication: ${details}` : "Taking medication.";
+  return "";
+}
+
+function formatDentalHistory(intake, stored) {
+  const dental = stored || {};
+  if (intake.dental_history_none || dental.none) return "No dental history reported.";
+
+  const lines = [];
+  const previousDentist = intake.previous_dentist || dental.previousDentist;
+  const lastVisit = intake.last_dental_visit || dental.lastDentalVisit;
+  if (previousDentist) lines.push(`Previous dentist: ${previousDentist}`);
+  if (lastVisit) lines.push(`Last dental visit: ${lastVisit}`);
+  return lines.join("\n");
+}
+
 export default function ProfileScreen({ navigation }) {
   const { user, updateUser, logout } = useAuth();
 
@@ -202,9 +444,11 @@ export default function ProfileScreen({ navigation }) {
     useState(false);
   const [civilStatusModalVisible, setCivilStatusModalVisible] =
     useState(false);
+  const [registrationSelection, setRegistrationSelection] = useState(null);
   const [loadingProfile, setLoadingProfile] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
+  const [saveFeedback, setSaveFeedback] = useState(null);
 
   const screenWidth = Dimensions.get("window").width;
   const sidebarWidth = screenWidth * 0.9;
@@ -234,7 +478,10 @@ export default function ProfileScreen({ navigation }) {
     dentalHistory: "",
   });
 
+  const [registrationIntake, setRegistrationIntake] = useState(() => intakeFromProfile());
+
   const originalFormRef = useRef(null);
+  const originalIntakeRef = useRef(null);
 
   const [errors, setErrors] = useState({});
   const [touched, setTouched] = useState({});
@@ -245,41 +492,108 @@ export default function ProfileScreen({ navigation }) {
   });
 
   const profileToForm = (profile = {}) => {
-    const birthday = formatDisplayDate(profile.birthday);
+    const intake = intakeFromProfile(profile);
+    const medicalConditions = formatMedicalHistory(
+      intake,
+      parseStructuredValue(profile.medical_conditions) || {}
+    );
+    const allergies = formatAllergies(
+      intake,
+      parseStructuredValue(profile.allergies)
+    );
+    const medications = formatMedications(
+      intake,
+      parseStructuredValue(profile.medications)
+    );
+    const dentalHistory = formatDentalHistory(
+      intake,
+      parseStructuredValue(profile.dental_history)
+    );
+    const registeredName = [intake.first_name, intake.middle_name, intake.last_name]
+      .filter(Boolean)
+      .join(" ");
+    const birthday = formatDisplayDate(profile.birthday || intake.birthday);
     const contactPhone = parsePhoneForForm(
-      profile.contact_number
+      profile.contact_number || intake.contact_number
     );
     const emergencyPhone = parsePhoneForForm(
       profile.emergency_contact_number
     );
 
     return {
-      fullName: profile.full_name || user?.name || "",
+      fullName: profile.full_name || registeredName || intake.full_name || user?.name || "",
       birthday,
       age: profile.age
         ? String(profile.age)
-        : calculateAge(birthday),
-      nationality: profile.nationality || "",
-      homeAddress: profile.address || "",
-      occupation: profile.occupation || "",
-      sex: profile.sex || "",
+        : String(intake.age || calculateAge(birthday)),
+      nationality: profile.nationality || intake.nationality || "",
+      homeAddress: profile.address || intake.home_address || "",
+      occupation: profile.occupation || intake.occupation || "",
+      sex: profile.sex || intake.gender || "",
       contact: contactPhone.number,
       contactCountry: contactPhone.country,
-      email: profile.email || user?.email || "",
-      civilStatus: profile.civil_status || "",
+      email: profile.email || intake.email || user?.email || "",
+      civilStatus: profile.civil_status || intake.civil_status || "",
       emergencyContactName:
         profile.emergency_contact_name || "",
       emergencyContactNumber: emergencyPhone.number,
       emergencyContactCountry: emergencyPhone.country,
-      medicalConditions:
-        profile.medical_conditions || "",
-      allergies: profile.allergies || "",
-      medications: profile.medications || "",
-      dentalHistory: profile.dental_history || "",
+      medicalConditions: readableStoredValue(profile.medical_conditions, medicalConditions),
+      allergies: readableStoredValue(profile.allergies, allergies),
+      medications: readableStoredValue(profile.medications, medications),
+      dentalHistory: readableStoredValue(profile.dental_history, dentalHistory),
     };
   };
 
-  const formToProfile = () => ({
+  const buildRegistrationIntake = () => {
+    const firstName = registrationIntake.first_name.trim();
+    const middleName = registrationIntake.middle_name.trim();
+    const lastName = registrationIntake.last_name.trim();
+    const noMedicalHistory = registrationIntake.no_medical_history;
+    const selectedConditions = registrationIntake.health_conditions || [];
+
+    return {
+      ...registrationIntake,
+      full_name: form.fullName.trim(),
+      first_name: firstName,
+      middle_name: middleName,
+      last_name: lastName,
+      email: form.email.trim().toLowerCase(),
+      birthday: toApiDate(form.birthday) || "",
+      age: form.age,
+      contact_number: formatPhoneForApi(form.contact, form.contactCountry),
+      nationality: form.nationality.trim(),
+      occupation: form.occupation.trim(),
+      gender: form.sex.trim(),
+      civil_status: form.civilStatus.trim(),
+      home_address: form.homeAddress.trim(),
+      is_minor: Number(form.age) < 18 || Boolean(registrationIntake.is_minor),
+      medical_history: noMedicalHistory
+        ? { no_medical_history: true }
+        : registrationIntake.medical_history,
+      allergies: {
+        selected: registrationIntake.no_allergies ? [] : registrationIntake.allergies,
+        other: !registrationIntake.no_allergies && registrationIntake.allergy_other_selected
+          ? registrationIntake.allergy_other.trim()
+          : "",
+      },
+      medications: {
+        taking: noMedicalHistory ? null : registrationIntake.medical_history.taking_medication,
+        details: noMedicalHistory ? "" : registrationIntake.medication_details.trim(),
+      },
+      health_conditions: [
+        ...selectedConditions,
+        ...(registrationIntake.health_condition_other_selected && registrationIntake.health_condition_other.trim()
+          ? [`Other: ${registrationIntake.health_condition_other.trim()}`]
+          : []),
+      ],
+      womens_health: noMedicalHistory
+        ? { pregnant: null, nursing: null, birth_control: null }
+        : registrationIntake.womens_health,
+    };
+  };
+
+  const formToProfile = (intakeData) => ({
     full_name: form.fullName.trim(),
     birthday: toApiDate(form.birthday),
     age: form.age ? Number(form.age) : null,
@@ -287,25 +601,26 @@ export default function ProfileScreen({ navigation }) {
     address: form.homeAddress.trim(),
     occupation: form.occupation.trim() || null,
     sex: form.sex.trim() || null,
-    contact_number: formatPhoneForApi(
-      form.contact,
-      form.contactCountry
-    ),
+    contact_number: formatPhoneForApi(form.contact, form.contactCountry),
     email: form.email.trim().toLowerCase(),
     civil_status: form.civilStatus.trim() || null,
-    emergency_contact_name:
-      form.emergencyContactName.trim() || null,
+    emergency_contact_name: form.emergencyContactName.trim() || null,
     emergency_contact_number: form.emergencyContactNumber.trim()
-      ? formatPhoneForApi(
-          form.emergencyContactNumber,
-          form.emergencyContactCountry
-        )
+      ? formatPhoneForApi(form.emergencyContactNumber, form.emergencyContactCountry)
       : null,
-    medical_conditions:
-      form.medicalConditions.trim() || null,
-    allergies: form.allergies.trim() || null,
-    medications: form.medications.trim() || null,
-    dental_history: form.dentalHistory.trim() || null,
+    medical_conditions: JSON.stringify({
+      medicalHistory: intakeData.medical_history || {},
+      healthConditions: intakeData.health_conditions || [],
+      "women'sHealth": intakeData.womens_health || {},
+    }),
+    allergies: JSON.stringify(intakeData.allergies || { selected: [], other: "" }),
+    medications: JSON.stringify(intakeData.medications || { taking: null, details: "" }),
+    dental_history: JSON.stringify({
+      none: Boolean(intakeData.dental_history_none),
+      previousDentist: intakeData.previous_dentist || "",
+      lastDentalVisit: intakeData.last_dental_visit || "",
+    }),
+    intake_data: intakeData,
   });
 
   async function handleRefresh() {
@@ -346,13 +661,20 @@ export default function ProfileScreen({ navigation }) {
   });
 
   const hasProfileChanges = () => {
-    if (!originalFormRef.current) {
+    if (!originalFormRef.current || !originalIntakeRef.current) {
       return true;
     }
 
     return JSON.stringify(normalizeFormForComparison(form)) !==
-      JSON.stringify(normalizeFormForComparison(originalFormRef.current));
+      JSON.stringify(normalizeFormForComparison(originalFormRef.current)) ||
+      JSON.stringify(registrationIntake) !== JSON.stringify(originalIntakeRef.current);
   };
+
+  useEffect(() => {
+    if (isEditing && saveFeedback && hasProfileChanges()) {
+      setSaveFeedback(null);
+    }
+  }, [form, registrationIntake, isEditing, saveFeedback]);
 
   function openSidebar() {
     Keyboard.dismiss();
@@ -381,24 +703,10 @@ export default function ProfileScreen({ navigation }) {
   }
 
   function confirmLogout() {
-    Alert.alert(
-      "Logout?",
-      "Are you sure you want to logout?",
-      [
-        {
-          text: "Cancel",
-          style: "cancel",
-        },
-        {
-          text: "Logout",
-          style: "destructive",
-          onPress: async () => {
-            closeSidebar();
-            await logout();
-          },
-        },
-      ]
-    );
+    confirmLogoutPrompt(async () => {
+      closeSidebar();
+      await logout();
+    });
   }
 
   const sidebarPanResponder = useRef(
@@ -474,11 +782,31 @@ export default function ProfileScreen({ navigation }) {
     const textValue = String(value || "").trim();
 
     if (REQUIRED_PROFILE_FIELDS.includes(field) && !textValue) {
-      return REQUIRED_FIELD_MESSAGE;
+      return REQUIRED_PROFILE_MESSAGES[field] || REQUIRED_FIELD_MESSAGE;
+    }
+
+    if ((field === "firstName" || field === "lastName") && !textValue) {
+      return `${field === "firstName" ? "First" : "Last"} name is required.`;
     }
 
     if (NO_NUMBER_PROFILE_FIELDS.includes(field) && /\d/.test(String(value || ""))) {
       return NO_NUMBERS_MESSAGE;
+    }
+
+    if ((field === "firstName" || field === "lastName") && /\d/.test(textValue)) {
+      return NO_NUMBERS_MESSAGE;
+    }
+
+    if (
+      (field === "firstName" || field === "lastName") &&
+      textValue &&
+      !/^[A-Za-z][A-Za-z' .-]*$/.test(textValue)
+    ) {
+      return "Use letters, spaces, apostrophes, or hyphens only.";
+    }
+
+    if ((field === "firstName" || field === "lastName") && textValue.length > 50) {
+      return "Name must be 50 characters or fewer.";
     }
 
     if (field === "fullName") {
@@ -491,6 +819,9 @@ export default function ProfileScreen({ navigation }) {
         nameParts.length < 2
       ) {
         return "Please enter both first and last name";
+      }
+      if (textValue.length > 100) {
+        return "Your full name must be 100 characters or fewer.";
       }
     }
 
@@ -513,6 +844,13 @@ export default function ProfileScreen({ navigation }) {
       if (!emailRegex.test(textValue)) {
         return "Please enter a valid email address.";
       }
+      if (textValue.length > 150) {
+        return "Email must be 150 characters or fewer.";
+      }
+    }
+
+    if (field === "effective_date" && textValue && !isValidIsoDate(textValue)) {
+      return "Enter the effective date as YYYY-MM-DD.";
     }
 
     return "";
@@ -537,6 +875,83 @@ export default function ProfileScreen({ navigation }) {
 
   const updateNoNumberField = (field, value) => {
     updateField(field, stripNumbers(value));
+  };
+
+  const updateRegistrationField = (field, value) => {
+    const next = { ...registrationIntake, [field]: value };
+    setRegistrationIntake(next);
+
+    if (["first_name", "middle_name", "last_name"].includes(field)) {
+      const fullName = [next.first_name, next.middle_name, next.last_name]
+        .map((part) => String(part || "").trim())
+        .filter(Boolean)
+        .join(" ");
+      setForm((current) => ({ ...current, fullName }));
+    }
+
+    const validationField = field === "first_name" ? "firstName" : field === "last_name" ? "lastName" : field;
+    setErrors((previous) => ({
+      ...previous,
+      [validationField]: touched[validationField]
+        ? validateProfileField(validationField, value)
+        : "",
+    }));
+  };
+
+  const markRegistrationFieldTouched = (field) => {
+    const validationField = field === "first_name" ? "firstName" : field === "last_name" ? "lastName" : field;
+    setTouched((previous) => ({ ...previous, [validationField]: true }));
+    setErrors((previous) => ({
+      ...previous,
+      [validationField]: validateProfileField(validationField, registrationIntake[field]),
+    }));
+  };
+
+  const updateMedicalAnswer = (field, value) => {
+    setRegistrationIntake((previous) => ({
+      ...previous,
+      medical_history: { ...previous.medical_history, [field]: value },
+    }));
+  };
+
+  const toggleAllergy = (item) => {
+    setRegistrationIntake((previous) => {
+      const selected = previous.allergies.includes(item);
+      return {
+        ...previous,
+        no_allergies: false,
+        allergies: selected
+          ? previous.allergies.filter((value) => value !== item)
+          : [...previous.allergies, item],
+      };
+    });
+  };
+
+  const toggleHealthCondition = (item) => {
+    setRegistrationIntake((previous) => {
+      const selected = previous.health_conditions.includes(item);
+      return {
+        ...previous,
+        health_conditions: selected
+          ? previous.health_conditions.filter((value) => value !== item)
+          : [...previous.health_conditions, item],
+      };
+    });
+  };
+
+  const selectRegistrationOption = (field, value) => {
+    if (field === "occupation") {
+      updateField("occupation", value);
+    } else if (field === "nationality") {
+      updateField("nationality", value);
+    } else if (field === "civil_status") {
+      updateField("civilStatus", value);
+    } else if (field === "gender") {
+      updateField("sex", value);
+    } else {
+      updateRegistrationField(field, value);
+    }
+    setRegistrationSelection(null);
   };
 
   const updateNumberValidatedField = (field, value) => {
@@ -748,19 +1163,25 @@ export default function ProfileScreen({ navigation }) {
 
         const nextForm =
           profileToForm(profile);
+        const nextIntake = intakeFromProfile(profile);
 
         setForm(nextForm);
+        setRegistrationIntake(nextIntake);
         originalFormRef.current =
           nextForm;
+        originalIntakeRef.current = nextIntake;
       } catch (err) {
         if (!mounted) return;
 
         const fallback =
           profileToForm({});
+        const fallbackIntake = intakeFromProfile({});
 
         setForm(fallback);
+        setRegistrationIntake(fallbackIntake);
         originalFormRef.current =
           fallback;
+        originalIntakeRef.current = fallbackIntake;
 
         Alert.alert(
           "Profile",
@@ -783,57 +1204,21 @@ export default function ProfileScreen({ navigation }) {
   const validateForm = () => {
     const newErrors = {};
 
-    const fullNameTrimmed =
-      form.fullName.trim();
+    const firstNameError = validateProfileField("firstName", registrationIntake.first_name);
+    const lastNameError = validateProfileField("lastName", registrationIntake.last_name);
+    if (firstNameError) newErrors.firstName = firstNameError;
+    if (lastNameError) newErrors.lastName = lastNameError;
 
-    const nameParts =
-      fullNameTrimmed
-        .split(/\s+/)
-        .filter(Boolean);
+    const fullNameError = validateProfileField("fullName", form.fullName);
+    if (fullNameError) newErrors.fullName = fullNameError;
 
-    if (!fullNameTrimmed) {
-      newErrors.fullName =
-        REQUIRED_FIELD_MESSAGE;
-    } else if (
-      fullNameTrimmed.length === 1 ||
-      nameParts.length < 2
-    ) {
-      newErrors.fullName =
-        "Please enter both first and last name";
-    }
+    REQUIRED_PROFILE_FIELDS.forEach((field) => {
+      const fieldError = validateProfileField(field, form[field]);
+      if (fieldError) newErrors[field] = fieldError;
+    });
 
-    if (!form.birthday.trim()) {
-      newErrors.birthday =
-        REQUIRED_FIELD_MESSAGE;
-    } else if (!calculateAge(form.birthday)) {
-      newErrors.birthday =
-        "Please use a valid birthday format: MM/DD/YYYY.";
-    }
-
-    if (!form.homeAddress.trim()) {
-      newErrors.homeAddress =
-        REQUIRED_FIELD_MESSAGE;
-    }
-
-    if (!form.occupation.trim()) {
-      newErrors.occupation =
-        REQUIRED_FIELD_MESSAGE;
-    }
-
-    if (!form.nationality.trim()) {
-      newErrors.nationality =
-        REQUIRED_FIELD_MESSAGE;
-    }
-
-    if (!form.sex.trim()) {
-      newErrors.sex =
-        REQUIRED_FIELD_MESSAGE;
-    }
-
-    if (!form.civilStatus.trim()) {
-      newErrors.civilStatus =
-        REQUIRED_FIELD_MESSAGE;
-    }
+    const effectiveDateError = validateProfileField("effective_date", registrationIntake.effective_date);
+    if (effectiveDateError) newErrors.effective_date = effectiveDateError;
 
     NO_NUMBER_PROFILE_FIELDS.forEach((field) => {
       const fieldError = validateProfileField(field, form[field]);
@@ -843,33 +1228,6 @@ export default function ProfileScreen({ navigation }) {
       }
     });
 
-    const contactError =
-      validatePhoneValue(
-        form.contact,
-        form.contactCountry,
-        true
-      );
-
-    if (contactError) {
-      newErrors.contact =
-        contactError;
-    }
-
-    const emailRegex =
-      /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-    if (!form.email.trim()) {
-      newErrors.email =
-        REQUIRED_FIELD_MESSAGE;
-    } else if (
-      !emailRegex.test(
-        form.email.trim()
-      )
-    ) {
-      newErrors.email =
-        "Please enter a valid email address.";
-    }
-
     setErrors(newErrors);
     setTouched((prev) => ({
       ...prev,
@@ -877,6 +1235,9 @@ export default function ProfileScreen({ navigation }) {
         ...next,
         [field]: true,
       }), {}),
+      firstName: true,
+      lastName: true,
+      fullName: true,
     }));
 
     return (
@@ -889,11 +1250,16 @@ export default function ProfileScreen({ navigation }) {
       if (originalFormRef.current) {
         setForm(originalFormRef.current);
       }
+      if (originalIntakeRef.current) {
+        setRegistrationIntake(originalIntakeRef.current);
+      }
 
       setErrors({});
       setTouched({});
       setNationalityModalVisible(false);
       setCivilStatusModalVisible(false);
+      setRegistrationSelection(null);
+      setSaveFeedback(null);
       setIsEditing(false);
       Keyboard.dismiss();
 
@@ -903,47 +1269,46 @@ export default function ProfileScreen({ navigation }) {
     originalFormRef.current = {
       ...form,
     };
+    originalIntakeRef.current = { ...registrationIntake };
 
     setErrors({});
     setTouched({});
+    setSaveFeedback(null);
     setIsEditing(true);
   };
 
   const handleSaveProfile = async () => {
-    const isValid = validateForm();
-
-    if (!isValid) {
-      return;
-    }
-
     if (!hasProfileChanges()) {
       setErrors({});
       setTouched({});
-      originalFormRef.current = {
-        ...form,
-      };
       setIsEditing(false);
+      setSaveFeedback({
+        type: "info",
+        message: "No changes detected. Your profile has not been updated.",
+      });
       Keyboard.dismiss();
-
-      Alert.alert(
-        "No Changes",
-        "No changes were made to your profile account"
-      );
       return;
     }
+
+    setSaveFeedback(null);
+    const isValid = validateForm();
+    if (!isValid) return;
 
     setSavingProfile(true);
 
     try {
+      const intakeData = buildRegistrationIntake();
       const savedProfile =
         await saveMyPatientProfile(
-          formToProfile()
+          formToProfile(intakeData)
         );
 
       const nextForm =
         profileToForm(savedProfile);
+      const nextIntake = intakeFromProfile(savedProfile);
 
       setForm(nextForm);
+      setRegistrationIntake(nextIntake);
       updateUser?.({
         name: savedProfile.full_name || nextForm.fullName,
         email: savedProfile.email || nextForm.email,
@@ -953,14 +1318,14 @@ export default function ProfileScreen({ navigation }) {
       setTouched({});
       originalFormRef.current =
         nextForm;
+      originalIntakeRef.current = nextIntake;
 
       setIsEditing(false);
+      setSaveFeedback({
+        type: "success",
+        message: "Profile updated successfully.",
+      });
       Keyboard.dismiss();
-
-      Alert.alert(
-        "Profile Updated",
-        "Your profile information has been saved."
-      );
     } catch (err) {
       if (err.response?.data?.errors) {
         const apiErrors =
@@ -1102,6 +1467,79 @@ export default function ProfileScreen({ navigation }) {
     );
   };
 
+  const renderRegistrationText = (label, field, options = {}) => {
+    const errorField = field === "first_name" ? "firstName" : field === "last_name" ? "lastName" : field;
+
+    return (
+      <View style={styles.inputGroup} key={field}>
+        {renderLabel(label, Boolean(options.required))}
+        <TextInput
+          style={[
+            styles.input,
+            options.multiline && styles.addressInput,
+            !isEditing && styles.disabledInput,
+            errors[errorField] && styles.inputError,
+          ]}
+          value={String(registrationIntake[field] ?? "")}
+          onChangeText={(value) => updateRegistrationField(field, value)}
+          placeholder={options.placeholder || (options.required ? "Required" : "Optional")}
+          placeholderTextColor="#A8A8A8"
+          editable={isEditing}
+          multiline={Boolean(options.multiline)}
+          textAlignVertical={options.multiline ? "top" : "center"}
+          keyboardType={options.keyboardType || "default"}
+          autoCapitalize={options.autoCapitalize || "sentences"}
+          maxLength={options.maxLength || 200}
+          onBlur={options.validate ? () => markRegistrationFieldTouched(field) : undefined}
+        />
+        {renderError(errorField)}
+      </View>
+    );
+  };
+
+  const renderProfileCheck = (label, checked, onPress, key = label) => (
+    <TouchableOpacity
+      key={key}
+      activeOpacity={0.8}
+      disabled={!isEditing}
+      onPress={onPress}
+      style={[styles.profileCheckOption, checked && styles.profileCheckOptionActive, !isEditing && styles.disabledInput]}
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked }}
+    >
+      <View style={[styles.profileCheckBox, checked && styles.profileCheckBoxActive]}>
+        {checked ? <Text style={styles.profileCheckMark}>✓</Text> : null}
+      </View>
+      <Text style={[styles.profileCheckText, checked && styles.profileCheckTextActive]}>{label}</Text>
+    </TouchableOpacity>
+  );
+
+  const renderYesNoQuestion = (label, field) => (
+    <View style={styles.profileQuestionRow} key={field}>
+      <Text style={styles.profileQuestionText}>{label}</Text>
+      <View style={styles.sexChoiceRow}>
+        {[true, false].map((value) => {
+          const selected = registrationIntake.medical_history[field] === value;
+          return (
+            <TouchableOpacity
+              key={String(value)}
+              activeOpacity={0.8}
+              disabled={!isEditing}
+              style={[styles.profileAnswerButton, selected && styles.sexButtonActive, !isEditing && styles.disabledChoice]}
+              onPress={() => updateMedicalAnswer(field, value)}
+              accessibilityRole="radio"
+              accessibilityState={{ selected }}
+            >
+              <Text style={[styles.sexButtonText, selected && styles.sexButtonTextActive]}>
+                {value ? "Yes" : "No"}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+    </View>
+  );
+
   return (
     <SafeAreaView
       style={styles.safeArea}
@@ -1218,7 +1656,7 @@ export default function ProfileScreen({ navigation }) {
               <Text
                 style={styles.sectionTitle}
               >
-                Personal Information Record
+                Patient Profile
               </Text>
 
               <View style={styles.titleLine} />
@@ -1241,36 +1679,13 @@ export default function ProfileScreen({ navigation }) {
                 </View>
               ) : null}
 
-              <View style={styles.inputGroup}>
-                {renderLabel("Full Name", true)}
-
-                <TextInput
-                  style={[
-                    styles.input,
-                    !isEditing &&
-                      styles.disabledInput,
-                    errors.fullName &&
-                      styles.inputError,
-                  ]}
-                  value={form.fullName}
-                  onChangeText={(value) =>
-                    updateNoNumberField(
-                      "fullName",
-                      value
-                    )
-                  }
-                  placeholder="Enter first name and last name"
-                  placeholderTextColor="#A8A8A8"
-                  editable={isEditing}
-                  onBlur={() =>
-                    markFieldTouched("fullName")
-                  }
-                />
-
-                {renderError(
-                  "fullName"
-                )}
-              </View>
+              <Text style={styles.profileSectionHeading}>Section 1 - Personal Information</Text>
+              {renderRegistrationText("First Name *", "first_name", { required: true, validate: true, autoCapitalize: "words", maxLength: 50 })}
+              {renderRegistrationText("Middle Name", "middle_name", { autoCapitalize: "words", maxLength: 50 })}
+              {renderRegistrationText("Last Name *", "last_name", { required: true, validate: true, autoCapitalize: "words", maxLength: 50 })}
+              {renderError("fullName")}
+              {renderRegistrationText("Nickname", "nickname", { autoCapitalize: "words", maxLength: 50 })}
+              {renderRegistrationText("Suffix", "suffix", { placeholder: "Jr., Sr., III" })}
 
               <View style={styles.row}>
                 <View
@@ -1378,6 +1793,21 @@ export default function ProfileScreen({ navigation }) {
               </View>
 
               <View style={styles.inputGroup}>
+                {renderLabel("Religion")}
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  disabled={!isEditing}
+                  style={[styles.input, styles.dropdownInput, !isEditing && styles.disabledInput]}
+                  onPress={() => setRegistrationSelection("religion")}
+                >
+                  <Text style={[styles.dropdownText, !registrationIntake.religion && styles.placeholderText]}>
+                    {registrationIntake.religion || "Select religion"}
+                  </Text>
+                  <Text style={styles.dropdownArrow}>v</Text>
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.inputGroup}>
                 {renderLabel("Home Address", true)}
 
                 <TextInput
@@ -1418,29 +1848,20 @@ export default function ProfileScreen({ navigation }) {
                   }
                 >
                   {renderLabel("Occupation", true)}
-
-                  <TextInput
-                    style={[
-                      styles.input,
-                      !isEditing &&
-                        styles.disabledInput,
-                      errors.occupation &&
-                        styles.inputError,
-                    ]}
-                    value={form.occupation}
-                    onChangeText={(value) =>
-                      updateNoNumberField(
-                        "occupation",
-                        value
-                      )
-                    }
-                    placeholder="Occupation"
-                    placeholderTextColor="#A8A8A8"
-                    editable={isEditing}
-                    onBlur={() =>
-                      markFieldTouched("occupation")
-                    }
-                  />
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    disabled={!isEditing}
+                    style={[styles.input, styles.dropdownInput, !isEditing && styles.disabledInput, errors.occupation && styles.inputError]}
+                    onPress={() => {
+                      markFieldTouched("occupation");
+                      setRegistrationSelection("occupation");
+                    }}
+                  >
+                    <Text style={[styles.dropdownText, !form.occupation && styles.placeholderText]}>
+                      {form.occupation || "Select occupation"}
+                    </Text>
+                    <Text style={styles.dropdownArrow}>v</Text>
+                  </TouchableOpacity>
 
                   {renderError(
                     "occupation"
@@ -1452,7 +1873,7 @@ export default function ProfileScreen({ navigation }) {
                     styles.halfInputGroup
                   }
                 >
-                  {renderLabel("Sex", true)}
+                  {renderLabel("Gender", true)}
 
                   <View
                     style={
@@ -1542,6 +1963,7 @@ export default function ProfileScreen({ navigation }) {
                 required: true,
               })}
 
+              <Text style={styles.profileSectionHeading}>Account Details</Text>
               <View style={styles.inputGroup}>
                 {renderLabel("Email", true)}
 
@@ -1565,12 +1987,22 @@ export default function ProfileScreen({ navigation }) {
                   editable={isEditing}
                   keyboardType="email-address"
                   autoCapitalize="none"
+                  maxLength={150}
                   onBlur={() =>
                     markFieldTouched("email")
                   }
                 />
 
                 {renderError("email")}
+              </View>
+
+              <View style={styles.inputGroup}>
+                {renderLabel("Home Branch")}
+                <TextInput
+                  style={[styles.input, styles.disabledInput]}
+                  value={user?.home_branch_city || "Not set"}
+                  editable={false}
+                />
               </View>
 
               <View style={styles.inputGroup}>
@@ -1619,6 +2051,25 @@ export default function ProfileScreen({ navigation }) {
                 )}
               </View>
 
+              {renderRegistrationText("Dental Insurance", "dental_insurance")}
+              {renderRegistrationText("Effective Date (YYYY-MM-DD)", "effective_date", { placeholder: "Optional", validate: true })}
+              {renderError("effective_date")}
+              {renderRegistrationText("Office Number", "office_number", { keyboardType: "phone-pad" })}
+              {renderProfileCheck(
+                "Minor",
+                Number(form.age) < 18 || registrationIntake.is_minor,
+                () => updateRegistrationField("is_minor", !registrationIntake.is_minor),
+                "minor-registration"
+              )}
+              {(Number(form.age) < 18 || registrationIntake.is_minor) ? (
+                <View style={styles.profileNestedSection}>
+                  {renderRegistrationText("Parent/Guardian's Name (optional)", "guardian_name")}
+                  {renderRegistrationText("Parent/Guardian's Occupation (optional)", "guardian_occupation")}
+                </View>
+              ) : null}
+              {renderRegistrationText("Referral", "referral")}
+              {renderRegistrationText("Reason for Consultation", "consultation_reason", { multiline: true })}
+
               <View style={styles.inputGroup}>
                 <Text style={styles.label}>
                   Emergency Contact Name
@@ -1662,139 +2113,155 @@ export default function ProfileScreen({ navigation }) {
                   "emergencyContactCountry",
               })}
 
-              <View style={styles.inputGroup}>
-                <Text style={styles.label}>
-                  Medical Conditions
-                </Text>
+              <Text style={styles.profileSectionHeading}>Section 2 - Medical Assessment</Text>
+              <Text style={styles.profileSubsectionHeading}>Dental History</Text>
+              {renderProfileCheck(
+                "None",
+                registrationIntake.dental_history_none,
+                () => setRegistrationIntake((previous) => ({
+                  ...previous,
+                  dental_history_none: !previous.dental_history_none,
+                  previous_dentist: previous.dental_history_none ? previous.previous_dentist : "",
+                  last_dental_visit: previous.dental_history_none ? previous.last_dental_visit : "",
+                })),
+                "dental-history-none"
+              )}
+              {!registrationIntake.dental_history_none ? (
+                <>
+                  {renderRegistrationText("Previous Dentist", "previous_dentist")}
+                  {renderRegistrationText("Last Dental Visit", "last_dental_visit", { placeholder: "YYYY-MM-DD or approximate date" })}
+                </>
+              ) : null}
 
-                <TextInput
-                  style={[
-                    styles.input,
-                    styles.addressInput,
-                    !isEditing &&
-                      styles.disabledInput,
-                    errors.medicalConditions &&
-                      styles.inputError,
-                  ]}
-                  value={
-                    form.medicalConditions
-                  }
-                  onChangeText={(value) =>
-                    updateNoNumberField(
-                      "medicalConditions",
-                      value
-                    )
-                  }
-                  placeholder="Optional"
-                  placeholderTextColor="#A8A8A8"
-                  editable={isEditing}
-                  multiline
-                  textAlignVertical="top"
-                  onBlur={() =>
-                    markFieldTouched("medicalConditions")
-                  }
-                />
-                {renderError("medicalConditions")}
-              </View>
+              <Text style={styles.profileSubsectionHeading}>Medical History</Text>
+              {renderProfileCheck(
+                "No known medical history",
+                registrationIntake.no_medical_history,
+                () => setRegistrationIntake((previous) => ({
+                  ...previous,
+                  no_medical_history: !previous.no_medical_history,
+                  physician_name: "",
+                  physician_specialty: "",
+                  physician_office_address: "",
+                  physician_office_number: "",
+                  medical_history: {},
+                  illness_details: "",
+                  hospitalization_details: "",
+                  medication_details: "",
+                  tobacco_details: "",
+                  womens_health: { pregnant: null, nursing: null, birth_control: null },
+                })),
+                "no-medical-history"
+              )}
+              {!registrationIntake.no_medical_history ? (
+                <>
+                  {renderRegistrationText("Name of Physician", "physician_name")}
+                  {renderRegistrationText("Specialty", "physician_specialty")}
+                  {renderRegistrationText("Physician Office Address", "physician_office_address", { multiline: true })}
+                  {renderRegistrationText("Physician Office Number", "physician_office_number", { keyboardType: "phone-pad" })}
+                  {renderYesNoQuestion("Are you in good health?", "good_health")}
+                  {renderYesNoQuestion("Are you under medical treatment now?", "under_treatment")}
+                  {renderYesNoQuestion("Have you had a serious illness or operation?", "serious_illness")}
+                  {registrationIntake.medical_history.serious_illness
+                    ? renderRegistrationText("If so, what illness or operation?", "illness_details", { multiline: true })
+                    : null}
+                  {renderYesNoQuestion("Have you ever been hospitalized?", "hospitalized")}
+                  {registrationIntake.medical_history.hospitalized
+                    ? renderRegistrationText("If so, when and why?", "hospitalization_details", { multiline: true })
+                    : null}
+                  {renderYesNoQuestion("Are you taking any prescription/non-prescription medication?", "taking_medication")}
+                  {registrationIntake.medical_history.taking_medication
+                    ? renderRegistrationText("Please list medications", "medication_details", { multiline: true })
+                    : null}
+                  {renderYesNoQuestion("Do you use tobacco products?", "tobacco")}
+                  {registrationIntake.medical_history.tobacco
+                    ? renderRegistrationText("Please specify tobacco use", "tobacco_details", { multiline: true })
+                    : null}
+                  {renderYesNoQuestion("Do you use alcohol, cocaine, or other dangerous drugs?", "substances")}
+                  {form.sex === "Female" ? (
+                    <>
+                      <Text style={styles.profileSubsectionHeading}>For Women Only</Text>
+                      {[["pregnant", "Pregnant?"], ["nursing", "Nursing?"], ["birth_control", "Taking birth control pills?"]].map(([field, label]) => (
+                        <View style={styles.profileQuestionRow} key={field}>
+                          <Text style={styles.profileQuestionText}>{label}</Text>
+                          <View style={styles.sexChoiceRow}>
+                            {[true, false].map((value) => {
+                              const selected = registrationIntake.womens_health[field] === value;
+                              return (
+                                <TouchableOpacity
+                                  key={String(value)}
+                                  activeOpacity={0.8}
+                                  disabled={!isEditing}
+                                  style={[styles.profileAnswerButton, selected && styles.sexButtonActive]}
+                                  onPress={() => setRegistrationIntake((previous) => ({
+                                    ...previous,
+                                    womens_health: { ...previous.womens_health, [field]: value },
+                                  }))}
+                                >
+                                  <Text style={[styles.sexButtonText, selected && styles.sexButtonTextActive]}>{value ? "Yes" : "No"}</Text>
+                                </TouchableOpacity>
+                              );
+                            })}
+                          </View>
+                        </View>
+                      ))}
+                    </>
+                  ) : null}
+                </>
+              ) : null}
 
-              <View style={styles.inputGroup}>
-                <Text style={styles.label}>
-                  Allergies
-                </Text>
+              <Text style={styles.profileSubsectionHeading}>Allergies</Text>
+              {ALLERGY_OPTIONS.map((item) => renderProfileCheck(
+                item,
+                registrationIntake.allergies.includes(item),
+                () => toggleAllergy(item),
+                `allergy-${item}`
+              ))}
+              {renderProfileCheck(
+                "No known allergies",
+                registrationIntake.no_allergies,
+                () => setRegistrationIntake((previous) => ({
+                  ...previous,
+                  no_allergies: !previous.no_allergies,
+                  allergies: previous.no_allergies ? previous.allergies : [],
+                  allergy_other_selected: previous.no_allergies ? previous.allergy_other_selected : false,
+                  allergy_other: previous.no_allergies ? previous.allergy_other : "",
+                })),
+                "no-known-allergies"
+              )}
+              {renderProfileCheck(
+                "Other allergy",
+                registrationIntake.allergy_other_selected,
+                () => setRegistrationIntake((previous) => ({
+                  ...previous,
+                  no_allergies: false,
+                  allergy_other_selected: !previous.allergy_other_selected,
+                })),
+                "allergy-other"
+              )}
+              {registrationIntake.allergy_other_selected
+                ? renderRegistrationText("Other allergies", "allergy_other", { multiline: true })
+                : null}
 
-                <TextInput
-                  style={[
-                    styles.input,
-                    styles.addressInput,
-                    !isEditing &&
-                      styles.disabledInput,
-                    errors.allergies &&
-                      styles.inputError,
-                  ]}
-                  value={form.allergies}
-                  onChangeText={(value) =>
-                    updateNoNumberField(
-                      "allergies",
-                      value
-                    )
-                  }
-                  placeholder="Optional"
-                  placeholderTextColor="#A8A8A8"
-                  editable={isEditing}
-                  multiline
-                  textAlignVertical="top"
-                  onBlur={() =>
-                    markFieldTouched("allergies")
-                  }
-                />
-                {renderError("allergies")}
-              </View>
-
-              <View style={styles.inputGroup}>
-                <Text style={styles.label}>
-                  Medications
-                </Text>
-
-                <TextInput
-                  style={[
-                    styles.input,
-                    styles.addressInput,
-                    !isEditing &&
-                      styles.disabledInput,
-                    errors.medications &&
-                      styles.inputError,
-                  ]}
-                  value={form.medications}
-                  onChangeText={(value) =>
-                    updateNoNumberField(
-                      "medications",
-                      value
-                    )
-                  }
-                  placeholder="Optional"
-                  placeholderTextColor="#A8A8A8"
-                  editable={isEditing}
-                  multiline
-                  textAlignVertical="top"
-                  onBlur={() =>
-                    markFieldTouched("medications")
-                  }
-                />
-                {renderError("medications")}
-              </View>
-
-              <View style={styles.inputGroup}>
-                <Text style={styles.label}>
-                  Dental History
-                </Text>
-
-                <TextInput
-                  style={[
-                    styles.input,
-                    styles.addressInput,
-                    !isEditing &&
-                      styles.disabledInput,
-                    errors.dentalHistory &&
-                      styles.inputError,
-                  ]}
-                  value={form.dentalHistory}
-                  onChangeText={(value) =>
-                    updateNoNumberField(
-                      "dentalHistory",
-                      value
-                    )
-                  }
-                  placeholder="Optional"
-                  placeholderTextColor="#A8A8A8"
-                  editable={isEditing}
-                  multiline
-                  textAlignVertical="top"
-                  onBlur={() =>
-                    markFieldTouched("dentalHistory")
-                  }
-                />
-                {renderError("dentalHistory")}
-              </View>
+              <Text style={styles.profileSectionHeading}>Section 3 - Health Condition</Text>
+              {HEALTH_CONDITIONS.map((item) => renderProfileCheck(
+                item,
+                registrationIntake.health_conditions.includes(item),
+                () => toggleHealthCondition(item),
+                `condition-${item}`
+              ))}
+              {renderProfileCheck(
+                "Other health condition",
+                registrationIntake.health_condition_other_selected,
+                () => updateRegistrationField(
+                  "health_condition_other_selected",
+                  !registrationIntake.health_condition_other_selected
+                ),
+                "condition-other"
+              )}
+              {registrationIntake.health_condition_other_selected
+                ? renderRegistrationText("Other health condition", "health_condition_other", { multiline: true })
+                : null}
 
               {isEditing ? (
                 <TouchableOpacity
@@ -2352,6 +2819,42 @@ export default function ProfileScreen({ navigation }) {
         </Modal>
 
         <Modal
+          visible={Boolean(registrationSelection)}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setRegistrationSelection(null)}
+        >
+          <View style={styles.modalOverlay}>
+            <View style={styles.modalCard}>
+              <Text style={styles.modalTitle}>
+                Select {{ religion: "Religion", occupation: "Occupation" }[registrationSelection] || "Option"}
+              </Text>
+              <FlatList
+                data={{ religion: RELIGIONS, occupation: OCCUPATIONS }[registrationSelection] || []}
+                keyExtractor={(item) => item}
+                showsVerticalScrollIndicator={false}
+                renderItem={({ item }) => (
+                  <TouchableOpacity
+                    style={styles.nationalityOption}
+                    activeOpacity={0.7}
+                    onPress={() => selectRegistrationOption(registrationSelection, item)}
+                  >
+                    <Text style={styles.nationalityOptionText}>{item}</Text>
+                  </TouchableOpacity>
+                )}
+              />
+              <TouchableOpacity
+                style={styles.modalCloseButton}
+                activeOpacity={0.8}
+                onPress={() => setRegistrationSelection(null)}
+              >
+                <Text style={styles.modalCloseButtonText}>Cancel</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </Modal>
+
+        <Modal
           visible={
             phoneCountryModal.visible
           }
@@ -2442,6 +2945,45 @@ export default function ProfileScreen({ navigation }) {
               </TouchableOpacity>
             </View>
           </View>
+        </Modal>
+
+        <Modal
+          visible={Boolean(saveFeedback)}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setSaveFeedback(null)}
+        >
+          {saveFeedback ? (
+            <View style={styles.profileSaveModalOverlay}>
+              <View
+                accessibilityRole="alert"
+                style={[
+                  styles.profileSaveFeedback,
+                  saveFeedback.type === "success"
+                    ? styles.profileSaveFeedbackSuccess
+                    : styles.profileSaveFeedbackInfo,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.profileSaveFeedbackText,
+                    saveFeedback.type === "success"
+                      ? styles.profileSaveFeedbackSuccessText
+                      : styles.profileSaveFeedbackInfoText,
+                  ]}
+                >
+                  {saveFeedback.message}
+                </Text>
+                <TouchableOpacity
+                  style={styles.profileSaveModalButton}
+                  activeOpacity={0.85}
+                  onPress={() => setSaveFeedback(null)}
+                >
+                  <Text style={styles.profileSaveModalButtonText}>OK</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          ) : null}
         </Modal>
       </KeyboardAvoidingView>
     </SafeAreaView>

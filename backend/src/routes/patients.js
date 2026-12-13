@@ -171,6 +171,7 @@ function mapProfile(row) {
     allergies: row.allergies,
     medications: row.medications,
     dental_history: row.dental_history,
+    intake_data: row.intake_data || null,
     created_at: row.profile_created_at,
     updated_at: row.profile_updated_at,
     patient_since: row.patient_since || row.created_at,
@@ -185,7 +186,7 @@ async function getPatientProfile(userId) {
        pp.contact_number, pp.address, pp.birthday, pp.age, pp.nationality,
        pp.occupation, pp.sex, pp.civil_status, pp.emergency_contact_name,
        pp.emergency_contact_number, pp.medical_conditions, pp.allergies,
-       pp.medications, pp.dental_history, pp.created_at AS profile_created_at,
+       pp.medications, pp.dental_history, pp.intake_data, pp.created_at AS profile_created_at,
        pp.updated_at AS profile_updated_at
      FROM users u
      LEFT JOIN patient_profile pp ON pp.user_id = u.id
@@ -742,6 +743,20 @@ router.get('/me', requireRole('patient'), async (req, res) => {
 
 router.put('/me', requireRole('patient'), async (req, res) => {
   const { errors, profile } = validatePatientProfile(req.body);
+  const hasIntakeData = Object.prototype.hasOwnProperty.call(req.body || {}, 'intake_data');
+  let intakeDataJson = null;
+
+  if (hasIntakeData && req.body.intake_data !== null) {
+    const intakeData = req.body.intake_data;
+    if (!intakeData || typeof intakeData !== 'object' || Array.isArray(intakeData)) {
+      errors.intake_data = 'Registration details must be an object.';
+    } else {
+      intakeDataJson = JSON.stringify(intakeData);
+      if (Buffer.byteLength(intakeDataJson, 'utf8') > 50000) {
+        errors.intake_data = 'Registration details are too large to save.';
+      }
+    }
+  }
 
   if (Object.keys(errors).length > 0) {
     return res.status(400).json({ message: 'Please fix the highlighted fields.', errors });
@@ -770,9 +785,9 @@ router.put('/me', requireRole('patient'), async (req, res) => {
          user_id, full_name, email, contact_number, address,
          birthday, age, nationality, occupation, sex, civil_status,
          emergency_contact_name, emergency_contact_number,
-         medical_conditions, allergies, medications, dental_history
+         medical_conditions, allergies, medications, dental_history, intake_data
        )
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE
          full_name = VALUES(full_name),
          email = VALUES(email),
@@ -789,7 +804,8 @@ router.put('/me', requireRole('patient'), async (req, res) => {
          medical_conditions = VALUES(medical_conditions),
          allergies = VALUES(allergies),
          medications = VALUES(medications),
-         dental_history = VALUES(dental_history)`,
+         dental_history = VALUES(dental_history),
+         intake_data = COALESCE(VALUES(intake_data), intake_data)`,
       [
         req.user.user_id,
         profile.full_name,
@@ -808,6 +824,7 @@ router.put('/me', requireRole('patient'), async (req, res) => {
         profile.allergies,
         profile.medications,
         profile.dental_history,
+        hasIntakeData ? intakeDataJson : null,
       ]
     );
 

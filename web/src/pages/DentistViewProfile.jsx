@@ -7,7 +7,14 @@ import { listAppointments } from '../api/appointments';
 import { getTreatmentPlansByPatient } from '../api/treatmentPlans';
 import api from '../api/axios';
 import createDentistViewProfileStyles from '../styles/DentistViewProfile';
+import {
+  formatAllergies,
+  formatDentalHistory,
+  formatMedicalConditions,
+  formatMedications,
+} from '../utils/patientIntakeDisplay';
 import TreatmentPlan from './DentistTreatmentPlan';
+import TreatmentCourseManager from './TreatmentCourseManager';
 
 const rowsPerPage = 10;
 
@@ -799,6 +806,7 @@ export default function DentistViewProfile() {
             <SectionBanner styles={styles} title="Treatment Plan" text="Review the procedures recommended for the patient and their treatment progress." />
 
             <TreatmentPlan patientId={patientId} isMobile={isMobile} />
+            <TreatmentCourseManager patientId={patientId} />
           </section>
         )}
       </main>
@@ -1074,9 +1082,9 @@ function mapPatientProfile(profile, patientId) {
   const fullName = profile?.full_name || 'Patient Name';
 
   const healthConditions = [
-    profile?.medical_conditions,
-    profile?.allergies ? `Allergies: ${profile.allergies}` : '',
-    profile?.medications ? `Medications: ${profile.medications}` : '',
+    ...formatMedicalConditions(profile?.medical_conditions),
+    profile?.allergies ? `Allergies: ${formatAllergies(profile.allergies)}` : '',
+    profile?.medications ? `Medications: ${formatMedications(profile.medications)}` : '',
   ].filter(Boolean);
 
   return {
@@ -1104,7 +1112,7 @@ function mapPatientProfile(profile, patientId) {
     clinicAddress: profile?.physician_office_address || 'N/A',
     clinicContactNumber: profile?.physician_office_number || 'N/A',
     lastVisit: formatDateOnly(profile?.last_visit),
-    dentalHistory: profile?.dental_history || 'N/A',
+    dentalHistory: formatDentalHistory(profile?.dental_history) || 'N/A',
     healthConditions,
   };
 }

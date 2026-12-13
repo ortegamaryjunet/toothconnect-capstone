@@ -130,7 +130,7 @@ export function AuthProvider({ children }) {
     return res.data.user;
   }, []);
 
-  const registerStart = useCallback(async (email, name, password, branch_id, is_resend = false) => {
+  const registerStart = useCallback(async (email, name, password, branch_id, is_resend = false, patient_intake = null, phone = '') => {
     const res = await api.post('/auth/register/start', {
       email,
       name,
@@ -138,6 +138,8 @@ export function AuthProvider({ children }) {
       branch_id,
       platform: 'mobile',
       is_resend,
+      patient_intake,
+      phone,
     });
 
     return res.data;

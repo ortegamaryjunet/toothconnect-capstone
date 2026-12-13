@@ -4,6 +4,17 @@
     "appVersionSource": "local"
   },
   "build": {
+    "staging": {
+      "channel": "staging",
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "APP_VARIANT": "staging",
+        "EXPO_PUBLIC_API_URL": "http://192.168.100.38:4100/api"
+      }
+    },
     "development": {
       "developmentClient": true,
       "distribution": "internal",

@@ -1,5 +1,7 @@
 const express = require("express");
 const router = express.Router();
+const { authenticate, requireRole } = require('../middleware/auth');
+const { clinicalRecordAccess } = require('../middleware/clinicalRecordAccess');
 
 const upload = require("../middleware/dentalChartUpload");
 
@@ -16,10 +18,11 @@ const uploadFields = upload.fields([
     { name: "afterImage", maxCount: 1 }
 ]);
 
-router.post("/", uploadFields, createDentalChart);
-router.get("/patient/:patientId", getPatientDentalChart);
-router.get("/:chartId", getDentalChartById);
-router.put("/:chartId", uploadFields, updateDentalChart);
-router.delete("/:chartId", deleteDentalChart);
+router.use(authenticate);
+router.post("/", requireRole('dentist', 'admin'), uploadFields, clinicalRecordAccess('chart', { write: true }), createDentalChart);
+router.get("/patient/:patientId", clinicalRecordAccess('chart'), getPatientDentalChart);
+router.get("/:chartId", clinicalRecordAccess('chart', { record: true }), getDentalChartById);
+router.put("/:chartId", clinicalRecordAccess('chart', { record: true, write: true }), uploadFields, updateDentalChart);
+router.delete("/:chartId", clinicalRecordAccess('chart', { record: true, write: true }), deleteDentalChart);
 
 module.exports = router;

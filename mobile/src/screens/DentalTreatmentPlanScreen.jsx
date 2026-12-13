@@ -11,7 +11,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '../auth/AuthContext';
 import { getTreatmentPlansByPatient } from '../api/treatmentPlans';
+import { getMyTreatmentCourses } from '../api/treatmentCourses';
 import { getUnreadCount } from '../api/notifications';
+import { formatErrorText } from '../utils/errors';
 import AppSidebar from '../components/AppSidebar';
 import s from '../styles/PatientRecordsScreen';
 
@@ -47,6 +49,22 @@ function formatDateOnly(dateStr) {
     day: 'numeric',
     year: 'numeric',
   });
+}
+
+function formatCourseDate(value) {
+  if (!value) return 'Not set';
+  const match = String(value).slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return 'Not set';
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  if (Number.isNaN(date.getTime())) return 'Not set';
+  return date.toLocaleDateString('en-PH', { year: 'numeric', month: 'short', day: 'numeric' });
+}
+
+function formatCourseMoney(value) {
+  const amount = Number(value);
+  return Number.isFinite(amount)
+    ? `PHP ${amount.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+    : 'PHP 0.00';
 }
 
 function toothColor(status) {
@@ -210,6 +228,9 @@ export default function DentalTreatmentPlanScreen({ navigation }) {
   const [plans, setPlans] = useState([]);
   const [loadingPlans, setLoadingPlans] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [treatmentCourses, setTreatmentCourses] = useState([]);
+  const [loadingCourses, setLoadingCourses] = useState(true);
+  const [coursesError, setCoursesError] = useState('');
   const [toothModal, setToothModal] = useState(false);
   const [selectedTooth, setSelectedTooth] = useState(null);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -217,6 +238,7 @@ export default function DentalTreatmentPlanScreen({ navigation }) {
   useFocusEffect(
     useCallback(() => {
       fetchPlans();
+      fetchCourses();
       getUnreadCount().then(setUnreadCount).catch(() => {});
     }, [user?.id])
   );
@@ -240,6 +262,23 @@ export default function DentalTreatmentPlanScreen({ navigation }) {
     setRefreshing(true);
     await Promise.allSettled([fetchPlans(), getUnreadCount().then(setUnreadCount)]);
     setRefreshing(false);
+  }
+
+  async function fetchCourses() {
+    if (!user?.id) {
+      setLoadingCourses(false);
+      return;
+    }
+
+    setLoadingCourses(true);
+    setCoursesError('');
+    try {
+      setTreatmentCourses(await getMyTreatmentCourses(user.id));
+    } catch (err) {
+      setCoursesError(formatErrorText(err.response?.data?.message || 'Unable to load ongoing treatment.'));
+    } finally {
+      setLoadingCourses(false);
+    }
   }
 
   function openToothModal(tooth) {
@@ -440,6 +479,60 @@ export default function DentalTreatmentPlanScreen({ navigation }) {
                     )}
                   </>
                 )}
+              </View>
+            </View>
+
+            <View style={s.sectionCard}>
+              <View style={s.sectionHeader}>
+                <Text style={s.sectionTitle}>Ongoing Treatment</Text>
+              </View>
+              <View style={s.sectionBody}>
+                {loadingCourses ? (
+                  <Text style={s.loadingText}>Loading treatment courses...</Text>
+                ) : coursesError ? (
+                  <Text style={s.courseError}>{coursesError}</Text>
+                ) : treatmentCourses.length === 0 ? (
+                  <Text style={s.emptyText}>No ongoing treatment courses recorded.</Text>
+                ) : treatmentCourses.map((course, index) => (
+                  <View
+                    key={course.id}
+                    style={[s.courseItem, index === 0 && s.courseItemFirst]}
+                  >
+                    <View style={s.courseHeadingRow}>
+                      <Text style={s.courseName}>{course.treatment_name}</Text>
+                      <View style={[s.badge, {
+                        backgroundColor: course.status === 'active' ? '#dcfce7' : '#fef3c7',
+                      }]}>
+                        <Text style={[s.badgeText, {
+                          color: course.status === 'active' ? '#15803d' : '#a16207',
+                        }]}>
+                          {course.status}
+                        </Text>
+                      </View>
+                    </View>
+                    <Text style={s.courseInfo}>
+                      Checkup every {course.followup_interval_count} {course.followup_interval_unit}{course.followup_interval_count === 1 ? '' : 's'}
+                    </Text>
+                    <Text style={s.courseInfo}>Next checkup target: {formatCourseDate(course.next_checkup_due)}</Text>
+                    {course.dentist_name ? <Text style={s.courseInfo}>Dentist: {course.dentist_name}</Text> : null}
+                    {course.total_amount != null ? (
+                      <Text style={s.courseInfo}>
+                        Agreed total: {formatCourseMoney(course.total_amount)} · Down payment: {formatCourseMoney(course.down_payment)}
+                      </Text>
+                    ) : null}
+                    {course.notes ? <Text style={s.courseNotes}>{course.notes}</Text> : null}
+                    {course.installments?.length ? (
+                      <View style={s.courseInstallments}>
+                        <Text style={s.courseInstallmentsTitle}>Payment schedule</Text>
+                        {course.installments.map((installment) => (
+                          <Text key={installment.id} style={s.courseInstallment}>
+                            {formatCourseDate(installment.due_date)} · {formatCourseMoney(installment.amount)} · {installment.status}
+                          </Text>
+                        ))}
+                      </View>
+                    ) : null}
+                  </View>
+                ))}
               </View>
             </View>
           </ScrollView>

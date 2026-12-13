@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS patient_profile (
   allergies TEXT NULL,
   medications TEXT NULL,
   dental_history TEXT NULL,
+  intake_data JSON NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE,
@@ -282,6 +283,56 @@ CREATE TABLE IF NOT EXISTS treatment_plans (
   INDEX idx_treatment_plans_dentist (dentist_id),
   INDEX idx_treatment_plans_tooth (patient_id, tooth_number),
   INDEX idx_treatment_plans_status (status)
+);
+
+CREATE TABLE IF NOT EXISTS treatment_courses (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  patient_id INT NOT NULL,
+  branch_id INT NOT NULL,
+  dentist_id INT NULL,
+  created_by INT NOT NULL,
+  treatment_name VARCHAR(150) NOT NULL,
+  status ENUM('active','paused','completed') NOT NULL DEFAULT 'active',
+  followup_interval_count SMALLINT UNSIGNED NOT NULL DEFAULT 1,
+  followup_interval_unit ENUM('day','week','month') NOT NULL DEFAULT 'month',
+  next_checkup_due DATE NULL,
+  checkup_reminder_sent_for DATE NULL,
+  total_amount DECIMAL(10,2) NULL,
+  down_payment DECIMAL(10,2) NOT NULL DEFAULT 0,
+  installment_amount DECIMAL(10,2) NULL,
+  payment_frequency ENUM('daily','weekly','biweekly','monthly') NULL,
+  installment_count SMALLINT UNSIGNED NULL,
+  first_payment_due DATE NULL,
+  notes TEXT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (patient_id) REFERENCES users(id),
+  FOREIGN KEY (branch_id) REFERENCES branches(id),
+  FOREIGN KEY (dentist_id) REFERENCES users(id) ON DELETE SET NULL,
+  FOREIGN KEY (created_by) REFERENCES users(id),
+  INDEX idx_treatment_courses_patient_status (patient_id, status),
+  INDEX idx_treatment_courses_checkup_reminder (status, next_checkup_due, checkup_reminder_sent_for),
+  INDEX idx_treatment_courses_branch (branch_id)
+);
+
+CREATE TABLE IF NOT EXISTS treatment_course_installments (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  course_id INT NOT NULL,
+  installment_number SMALLINT UNSIGNED NOT NULL,
+  due_date DATE NOT NULL,
+  reminder_sent_for_due_date DATE NULL,
+  amount DECIMAL(10,2) NOT NULL,
+  status ENUM('pending','paid','waived') NOT NULL DEFAULT 'pending',
+  payment_method ENUM('cash','ewallet','bank_transfer','card') NULL,
+  reference_number VARCHAR(100) NULL,
+  paid_at DATETIME NULL,
+  recorded_by INT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (course_id) REFERENCES treatment_courses(id) ON DELETE CASCADE,
+  FOREIGN KEY (recorded_by) REFERENCES users(id) ON DELETE SET NULL,
+  UNIQUE KEY uniq_course_installment (course_id, installment_number),
+  INDEX idx_course_installment_due (due_date, status)
 );
 
 CREATE TABLE IF NOT EXISTS patient_feedback (
@@ -620,6 +671,7 @@ CREATE TABLE IF NOT EXISTS pending_registrations (
   expires_at DATETIME NOT NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   branch_id INT NULL,
+  patient_intake JSON NULL,
   FOREIGN KEY (branch_id) REFERENCES branches(id),
   INDEX idx_email_role (email, intended_role)
 );

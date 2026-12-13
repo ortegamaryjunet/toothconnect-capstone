@@ -154,6 +154,169 @@ const styles = StyleSheet.create({
         marginBottom: 25,
     },
 
+    profileSaveFeedback: {
+        width: "90%",
+        maxWidth: 420,
+        alignSelf: "center",
+        borderWidth: 1,
+        borderRadius: 6,
+        paddingHorizontal: 12,
+        paddingVertical: 10,
+        marginBottom: 14,
+    },
+
+    profileSaveFeedbackSuccess: {
+        backgroundColor: "#EDF7EF",
+        borderColor: "#9BC9A3",
+    },
+
+    profileSaveFeedbackInfo: {
+        backgroundColor: "#FFF8E7",
+        borderColor: "#D4B15D",
+    },
+
+    profileSaveFeedbackText: {
+        fontSize: 13,
+        fontWeight: "700",
+        textAlign: "center",
+    },
+
+    profileSaveFeedbackSuccessText: {
+        color: "#315F39",
+    },
+
+    profileSaveFeedbackInfoText: {
+        color: "#775800",
+    },
+
+    profileSaveModalOverlay: {
+        flex: 1,
+        backgroundColor: "rgba(0, 0, 0, 0.35)",
+        justifyContent: "center",
+        alignItems: "center",
+        paddingHorizontal: 24,
+    },
+
+    profileSaveModalButton: {
+        minWidth: 96,
+        alignItems: "center",
+        alignSelf: "center",
+        marginTop: 16,
+        paddingHorizontal: 20,
+        paddingVertical: 10,
+        borderRadius: 6,
+        backgroundColor: "#B77A00",
+    },
+
+    profileSaveModalButtonText: {
+        color: "#FFFFFF",
+        fontSize: 14,
+        fontWeight: "900",
+    },
+
+    profileSectionHeading: {
+        color: "#8A650E",
+        fontSize: 15,
+        fontWeight: "900",
+        marginTop: 12,
+        marginBottom: 12,
+        paddingBottom: 7,
+        borderBottomWidth: 1,
+        borderBottomColor: "#EFE6CF",
+    },
+
+    profileSubsectionHeading: {
+        color: "#8A650E",
+        fontSize: 14,
+        fontWeight: "800",
+        marginTop: 7,
+        marginBottom: 9,
+    },
+
+    profileNestedSection: {
+        marginLeft: 14,
+        paddingLeft: 12,
+        borderLeftWidth: 2,
+        borderLeftColor: "#E8D49A",
+    },
+
+    profileCheckOption: {
+        minHeight: 44,
+        paddingHorizontal: 11,
+        paddingVertical: 8,
+        marginBottom: 7,
+        flexDirection: "row",
+        alignItems: "center",
+        borderWidth: 1,
+        borderColor: "#D6D6D6",
+        borderRadius: 8,
+        backgroundColor: "#FFFFFF",
+    },
+
+    profileCheckOptionActive: {
+        backgroundColor: "#FFF7E3",
+        borderColor: "#B77A00",
+    },
+
+    profileCheckBox: {
+        width: 20,
+        height: 20,
+        marginRight: 10,
+        alignItems: "center",
+        justifyContent: "center",
+        borderWidth: 1.5,
+        borderColor: "#B77A00",
+        borderRadius: 4,
+        backgroundColor: "#FFFFFF",
+    },
+
+    profileCheckBoxActive: {
+        backgroundColor: "#B77A00",
+    },
+
+    profileCheckMark: {
+        color: "#FFFFFF",
+        fontSize: 14,
+        fontWeight: "900",
+        lineHeight: 17,
+    },
+
+    profileCheckText: {
+        flex: 1,
+        color: "#243044",
+        fontSize: 13,
+        fontWeight: "600",
+    },
+
+    profileCheckTextActive: {
+        color: "#8A650E",
+        fontWeight: "800",
+    },
+
+    profileQuestionRow: {
+        paddingVertical: 9,
+        borderBottomWidth: 1,
+        borderBottomColor: "#F0E8D5",
+    },
+
+    profileQuestionText: {
+        color: "#243044",
+        fontSize: 13,
+        fontWeight: "600",
+        marginBottom: 8,
+    },
+
+    profileAnswerButton: {
+        flex: 1,
+        minHeight: 38,
+        borderWidth: 1,
+        borderColor: "#D5D5D5",
+        borderRadius: 7,
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: "#FFFFFF",
+    },
+
     loadingProfile: {
         flexDirection: "row",
         alignItems: "center",

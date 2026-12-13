@@ -7,12 +7,12 @@ import {
   Pressable,
   PanResponder,
   Dimensions,
-  Alert,
   Image,
   StyleSheet,
   Platform,
 } from 'react-native';
 import { useAuth } from '../auth/AuthContext';
+import confirmLogoutPrompt from '../utils/confirmLogout';
 import api from '../api/axios';
 import { getUnreadCount } from '../api/notifications';
 
@@ -92,17 +92,10 @@ const AppSidebar = forwardRef(function AppSidebar({ navigation, activeScreen }, 
   ).current;
 
   function confirmLogout() {
-    Alert.alert('Logout?', 'Are you sure you want to logout?', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Logout',
-        style: 'destructive',
-        onPress: async () => {
-          closeSidebar();
-          await logout();
-        },
-      },
-    ]);
+    confirmLogoutPrompt(async () => {
+      closeSidebar();
+      await logout();
+    });
   }
 
   const userInitials = useMemo(() => {
