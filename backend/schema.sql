@@ -267,22 +267,27 @@ CREATE TABLE IF NOT EXISTS treatments (
 );
 
 CREATE TABLE IF NOT EXISTS treatment_plans (
-  id INT AUTO_INCREMENT PRIMARY KEY,
-  patient_id INT NOT NULL,
-  dentist_id INT NOT NULL,
-  tooth_number TINYINT NULL,
-  planned_treatment VARCHAR(255) NOT NULL,
-  status ENUM('planned','in_progress','completed') NOT NULL DEFAULT 'planned',
-  notes TEXT NULL,
-  date_completed DATE NULL,
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  FOREIGN KEY (patient_id) REFERENCES users(id),
-  FOREIGN KEY (dentist_id) REFERENCES users(id),
-  INDEX idx_treatment_plans_patient (patient_id),
-  INDEX idx_treatment_plans_dentist (dentist_id),
-  INDEX idx_treatment_plans_tooth (patient_id, tooth_number),
-  INDEX idx_treatment_plans_status (status)
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    appointment_id INT NULL,
+    patient_id INT NOT NULL,
+    dentist_id INT NOT NULL,
+    tooth_number TINYINT NULL,
+    planned_treatment VARCHAR(255) NOT NULL,
+    status ENUM('planned', 'in_progress', 'completed') NOT NULL DEFAULT 'planned',
+    notes TEXT NULL,
+    date_completed DATE NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+    FOREIGN KEY (appointment_id) REFERENCES appointments(id) ON DELETE SET NULL,
+    FOREIGN KEY (patient_id) REFERENCES users(id),
+    FOREIGN KEY (dentist_id) REFERENCES users(id),
+
+    INDEX idx_treatment_plans_appointment (appointment_id),
+    INDEX idx_treatment_plans_patient (patient_id),
+    INDEX idx_treatment_plans_dentist (dentist_id),
+    INDEX idx_treatment_plans_tooth (patient_id, tooth_number),
+    INDEX idx_treatment_plans_status (status)
 );
 
 CREATE TABLE IF NOT EXISTS treatment_courses (

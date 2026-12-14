@@ -52,7 +52,7 @@ function emptyForm(toothNumber) {
   };
 }
 
-export default function TreatmentPlan({ patientId, isMobile = false }) {
+export default function TreatmentPlan({ patientId, appointmentId, isMobile = false }) {
   const { user } = useAuth();
   const styles = createStyles({ isMobile });
   const uploadInputRef = useRef(null);
@@ -90,7 +90,7 @@ export default function TreatmentPlan({ patientId, isMobile = false }) {
 
   useEffect(() => {
     if (patientId) loadPlans();
-  }, [patientId]);
+  }, [patientId, appointmentId]);
 
   useEffect(() => {
     setPlanPage(1);
@@ -101,7 +101,11 @@ export default function TreatmentPlan({ patientId, isMobile = false }) {
     setError('');
     try {
       const data = await getTreatmentPlansByPatient(patientId);
-      setPlans(data);
+      const selectedAppointmentId = Number(appointmentId);
+      const appointmentPlans = appointmentId
+        ? data.filter(plan => Number(plan.appointment_id) === selectedAppointmentId)
+        : data;
+      setPlans(appointmentPlans);
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to load treatment plans');
     } finally {
@@ -110,11 +114,11 @@ export default function TreatmentPlan({ patientId, isMobile = false }) {
   }
 
   function planForTooth(toothNumber) {
-    return plans.find(p => p.tooth_number === toothNumber);
+    return plans.find(p => Number(p.tooth_number) === Number(toothNumber));
   }
 
   function toothHasPlan(toothNumber) {
-    return plans.some(p => p.tooth_number === toothNumber);
+    return plans.some(p => Number(p.tooth_number) === Number(toothNumber));
   }
 
   function openAddModal(toothNumber) {
@@ -354,6 +358,11 @@ export default function TreatmentPlan({ patientId, isMobile = false }) {
       return;
     }
 
+    if (!editingPlan && !Number.isInteger(Number(appointmentId))) {
+      setFormError('Please select a valid appointment before adding a treatment plan.');
+      return;
+    }
+
     if (editingPlan && !saveEditConfirmOpen) {
       setSaveEditConfirmOpen(true);
       return;
@@ -375,9 +384,9 @@ export default function TreatmentPlan({ patientId, isMobile = false }) {
           date_completed: form.date_completed || null,
         });
       } else if (form.applyToAll) {
-        const existingTeeth = new Set(plans.map(p => p.tooth_number));
+        const existingTeeth = new Set(plans.map(p => Number(p.tooth_number)));
         const teethToAdd = ALL_TEETH.filter(
-          tooth => !existingTeeth.has(tooth)
+          tooth => !existingTeeth.has(Number(tooth))
         );
 
         if (teethToAdd.length === 0) {
@@ -387,6 +396,7 @@ export default function TreatmentPlan({ patientId, isMobile = false }) {
         }
 
         await createTreatmentPlansBulk({
+          appointment_id: Number(appointmentId),
           patient_id: parseInt(patientId, 10),
           tooth_numbers: teethToAdd,
           planned_treatment: plannedTreatment,
@@ -396,6 +406,7 @@ export default function TreatmentPlan({ patientId, isMobile = false }) {
         });
       } else {
         await createTreatmentPlan({
+          appointment_id: Number(appointmentId),
           patient_id: parseInt(patientId, 10),
           tooth_number: parseInt(form.tooth_number, 10),
           planned_treatment: plannedTreatment,
@@ -525,6 +536,9 @@ export default function TreatmentPlan({ patientId, isMobile = false }) {
         </div>
 
         {error && <div style={styles.errorBox}>{error}</div>}
+        {!appointmentId && canEdit && (
+          <div style={styles.errorBox}>Select an appointment before adding a treatment plan.</div>
+        )}
         {loading && <div style={styles.loadingBox}>Loading...</div>}
 
         <div style={styles.tableWrapper}>
@@ -1108,25 +1122,15 @@ export default function TreatmentPlan({ patientId, isMobile = false }) {
             <div style={styles.confirmIcon}>
               <i className="fi fi-rr-trash" style={styles.confirmIconText}></i>
             </div>
+            
             <h3 style={styles.confirmTitle}>Delete Treatment Plan</h3>
             <p style={styles.confirmText}>
               Are you sure you want to delete the treatment plan for tooth #{planDeleteTarget.tooth_number}? This cannot be undone.
             </p>
+
             <div style={styles.confirmActions}>
-              <button
-                type="button"
-                style={{ ...styles.confirmButton, ...styles.confirmCancelBtn }}
-                onClick={() => setPlanDeleteTarget(null)}
-              >
-                No
-              </button>
-              <button
-                type="button"
-                style={{ ...styles.confirmButton, ...styles.confirmDeleteBtn }}
-                onClick={() => handleDeleteFromView(planDeleteTarget.id)}
-              >
-                Yes
-              </button>
+              <button type="button" style={{ ...styles.confirmButton, ...styles.confirmCancelBtn }} onClick={() => setPlanDeleteTarget(null)}>No</button>
+              <button type="button" style={{ ...styles.confirmButton, ...styles.confirmDeleteBtn }} onClick={() => handleDeleteFromView(planDeleteTarget.id)}>Yes</button>
             </div>
           </div>
         </div>
@@ -1138,27 +1142,13 @@ export default function TreatmentPlan({ patientId, isMobile = false }) {
             <div style={styles.confirmIcon}>
               <i className="fi fi-rr-exclamation" style={styles.confirmIconText}></i>
             </div>
+
             <h3 style={styles.confirmTitle}>{closeConfirm.title}</h3>
             <p style={styles.confirmText}>{closeConfirm.message}</p>
+            
             <div style={styles.confirmActions}>
-              <button
-                type="button"
-                style={{ ...styles.confirmButton, ...styles.confirmCancelBtn }}
-                onClick={() => setCloseConfirm(null)}
-              >
-                No
-              </button>
-              <button
-                type="button"
-                style={{ ...styles.confirmButton, ...styles.confirmDeleteBtn }}
-                onClick={() => {
-                  const onConfirm = closeConfirm.onConfirm;
-                  setCloseConfirm(null);
-                  onConfirm();
-                }}
-              >
-                Yes
-              </button>
+              <button type="button" style={{ ...styles.confirmButton, ...styles.confirmCancelBtn }} onClick={() => setCloseConfirm(null)}>No</button>
+              <button type="button" style={{ ...styles.confirmButton, ...styles.confirmDeleteBtn }} onClick={() => { const onConfirm = closeConfirm.onConfirm; setCloseConfirm(null); onConfirm(); }}>Yes</button>
             </div>
           </div>
         </div>
@@ -1229,23 +1219,13 @@ function formatFileSize(value) {
 function getPlanChangeRows(original, next) {
   const originalDate = original.date_completed ? original.date_completed.slice(0, 10) : '';
   const changedFields = [
-    original.planned_treatment !== (
-      next.planned_treatment_option === 'Other'
-        ? next.other_treatment
-        : next.planned_treatment_option
-    ) ? 'Planned Treatment' : '',
-    original.status !== next.status ? 'Status' : '',
-    (original.notes || '') !== (next.notes || '') ? 'Notes' : '',
-    originalDate !== (next.date_completed || '') ? 'Date Completed' : '',
+    original.planned_treatment !== (next.planned_treatment_option === 'Other' ? next.other_treatment : next.planned_treatment_option ) ? 'Planned Treatment' : '', original.status !== next.status ? 'Status' : '',
+    (original.notes || '') !== (next.notes || '') ? 'Notes' : '', originalDate !== (next.date_completed || '') ? 'Date Completed' : '',
   ].filter(Boolean);
 
   return [
     ['Tooth', `#${next.tooth_number}`],
-    ['Planned Treatment',
-      next.planned_treatment_option === 'Other'
-        ? next.other_treatment || 'N/A'
-        : next.planned_treatment_option || 'N/A'
-    ],
+    ['Planned Treatment', next.planned_treatment_option === 'Other' ? next.other_treatment || 'N/A' : next.planned_treatment_option || 'N/A' ],
     ['Status', STATUS_OPTIONS.find(item => item.value === next.status)?.label || next.status || 'N/A'],
     ['Notes', next.notes || 'N/A'],
     ['Date Completed', next.date_completed || 'N/A'],

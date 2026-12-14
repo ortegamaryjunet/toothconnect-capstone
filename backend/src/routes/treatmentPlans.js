@@ -114,13 +114,33 @@ async function logTreatmentPlanAudit(req, {
   }
 }
 
+async function getAppointmentForTreatment({ appointmentId, patientId, dentistId, role }) {
+  const [rows] = await pool.query(
+    `SELECT id, patient_id, dentist_id, branch_id
+     FROM appointments
+     WHERE id = ? AND patient_id = ?
+     LIMIT 1`,
+    [appointmentId, patientId]
+  );
+
+  if (!rows.length) return null;
+  const appointment = rows[0];
+  if (role === 'dentist' && Number(appointment.dentist_id) !== Number(dentistId)) {
+    return null;
+  }
+  if (dentistId && Number(appointment.dentist_id) !== Number(dentistId)) {
+    return null;
+  }
+  return appointment;
+}
+
 async function loadPlanForAccess(planId, user) {
   const [rows] = await pool.query(
     `SELECT tp.*, a.branch_id
      FROM treatment_plans tp
-     LEFT JOIN appointments a ON a.patient_id = tp.patient_id
+     LEFT JOIN appointments a ON a.id = tp.appointment_id
      WHERE tp.id = ?
-     LIMIT 1`,
+     LIMIT 1`, 
     [planId]
   );
 
@@ -128,10 +148,10 @@ async function loadPlanForAccess(planId, user) {
 
   const plan = rows[0];
   const role = user.role;
-  const userId = user.user_id;
+  const userId = user.user_id || user.id;
   const userBranches = user.branches || [];
 
-  if (role === 'patient' && plan.patient_id !== userId) {
+  if (role === 'patient' && Number(plan.patient_id) !== Number(userId)) {
     const err = new Error('You can only view your own treatment plan attachments');
     err.statusCode = 403;
     throw err;
@@ -139,8 +159,8 @@ async function loadPlanForAccess(planId, user) {
 
   if (role === 'dentist') {
     const [check] = await pool.query(
-      `SELECT 1 FROM appointments WHERE dentist_id = ? AND patient_id = ? LIMIT 1`,
-      [userId, plan.patient_id]
+      `SELECT 1 FROM appointments WHERE id = ? AND dentist_id = ? AND patient_id = ? LIMIT 1`,
+      [plan.appointment_id, userId, plan.patient_id]
     );
     if (check.length === 0) {
       const err = new Error('You have no appointments with this patient');
@@ -152,9 +172,9 @@ async function loadPlanForAccess(planId, user) {
   if (role === 'receptionist' && userBranches.length > 0) {
     const [check] = await pool.query(
       `SELECT 1 FROM appointments
-       WHERE patient_id = ? AND branch_id IN (${userBranches.map(() => '?').join(',')})
+       WHERE id = ? AND patient_id = ? AND branch_id IN (${userBranches.map(() => '?').join(',')})
        LIMIT 1`,
-      [plan.patient_id, ...userBranches]
+      [plan.appointment_id, plan.patient_id, ...userBranches]
     );
     if (check.length === 0) {
       const err = new Error('No appointments at your branch for this patient');
@@ -188,7 +208,7 @@ async function listAttachments(planIds) {
 router.get('/by-patient/:patientId', async (req, res) => {
   const patientId = parseInt(req.params.patientId, 10);
   const role = req.user.role;
-  const userId = req.user.user_id;
+  const userId = req.user.user_id || req.user.id;
   const userBranches = req.user.branches || [];
 
   try {
@@ -224,7 +244,7 @@ router.get('/by-patient/:patientId', async (req, res) => {
 
     const [rows] = await pool.query(
       `SELECT
-         tp.id, tp.patient_id, tp.dentist_id, tp.tooth_number,
+         tp.id, tp.appointment_id, tp.patient_id, tp.dentist_id, tp.tooth_number,
          tp.planned_treatment, tp.status, tp.notes, tp.date_completed,
          tp.created_at, tp.updated_at,
          d.name AS dentist_name
@@ -250,12 +270,12 @@ router.get('/by-patient/:patientId', async (req, res) => {
 });
 
 router.post('/', requireRole('dentist', 'admin'), async (req, res) => {
-  const { patient_id, tooth_number, planned_treatment, status, notes, date_completed } = req.body;
-  const userId = req.user.user_id;
+  const { appointment_id, patient_id, tooth_number, planned_treatment, status, notes, date_completed } = req.body;
+  const userId = req.user.user_id || req.user.id;
   const role = req.user.role;
 
-  if (!patient_id || !tooth_number || !planned_treatment) {
-    return res.status(400).json({ message: 'patient_id, tooth_number, and planned_treatment are required' });
+  if (!appointment_id || !patient_id || !tooth_number || !planned_treatment) {
+    return res.status(400).json({ message: 'appointment_id, patient_id, tooth_number, and planned_treatment are required' });
   }
 
   if (tooth_number < 11 || tooth_number > 48) {
@@ -266,25 +286,25 @@ router.post('/', requireRole('dentist', 'admin'), async (req, res) => {
   const planStatus = status && allowedStatuses.includes(status) ? status : 'planned';
 
   try {
-    if (role === 'dentist') {
-      const [check] = await pool.query(
-        `SELECT 1 FROM appointments WHERE dentist_id = ? AND patient_id = ? LIMIT 1`,
-        [userId, patient_id]
-      );
-      if (check.length === 0) {
-        return res.status(403).json({ message: 'You have no appointments with this patient' });
-      }
-    }
-
     const dentistId = role === 'admin'
-      ? (req.body.dentist_id || userId)
-      : userId;
+      ? Number(req.body.dentist_id || userId)
+      : Number(userId);
+    const appointment = await getAppointmentForTreatment({
+      appointmentId: Number(appointment_id),
+      patientId: Number(patient_id),
+      dentistId,
+      role,
+    });
+    if (!appointment) {
+      return res.status(400).json({ message: 'The selected appointment does not match this patient and dentist.' });
+    }
 
     const [result] = await pool.query(
       `INSERT INTO treatment_plans
-         (patient_id, dentist_id, tooth_number, planned_treatment, status, notes, date_completed)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+         (appointment_id, patient_id, dentist_id, tooth_number, planned_treatment, status, notes, date_completed)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       [
+        appointment.id,
         patient_id,
         dentistId,
         tooth_number,
@@ -301,7 +321,9 @@ router.post('/', requireRole('dentist', 'admin'), async (req, res) => {
       importantDetails: `Patient ID: ${patient_id} | Tooth: ${tooth_number} | Treatment: ${planned_treatment.trim()} | Status: ${planStatus}`,
       patientId: patient_id,
       dentistId,
+      branchId: appointment.branch_id,
       extraDetails: {
+        appointment_id: appointment.id,
         treatment_plan_id: result.insertId,
         tooth_number,
         status: planStatus,
@@ -309,7 +331,7 @@ router.post('/', requireRole('dentist', 'admin'), async (req, res) => {
       },
     });
 
-    res.status(201).json({ id: result.insertId, message: 'Treatment plan created' });
+    res.status(201).json({ id: result.insertId, appointment_id: appointment.id, message: 'Treatment plan created' });
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: 'Server error' });
@@ -317,12 +339,12 @@ router.post('/', requireRole('dentist', 'admin'), async (req, res) => {
 });
 
 router.post('/bulk', requireRole('dentist', 'admin'), async (req, res) => {
-  const { patient_id, tooth_numbers, planned_treatment, status, notes, date_completed } = req.body;
-  const userId = req.user.user_id;
+  const { appointment_id, patient_id, tooth_numbers, planned_treatment, status, notes, date_completed } = req.body;
+  const userId = req.user.user_id || req.user.id;
   const role = req.user.role;
 
-  if (!patient_id || !Array.isArray(tooth_numbers) || tooth_numbers.length === 0 || !planned_treatment) {
-    return res.status(400).json({ message: 'patient_id, tooth_numbers (array), and planned_treatment are required' });
+  if (!appointment_id || !patient_id || !Array.isArray(tooth_numbers) || tooth_numbers.length === 0 || !planned_treatment) {
+    return res.status(400).json({ message: 'appointment_id, patient_id, tooth_numbers (array), and planned_treatment are required' });
   }
 
   const validTeeth = tooth_numbers.filter(t => Number.isInteger(t) && t >= 11 && t <= 48);
@@ -334,21 +356,23 @@ router.post('/bulk', requireRole('dentist', 'admin'), async (req, res) => {
   const planStatus = status && allowedStatuses.includes(status) ? status : 'planned';
 
   try {
-    if (role === 'dentist') {
-      const [check] = await pool.query(
-        `SELECT 1 FROM appointments WHERE dentist_id = ? AND patient_id = ? LIMIT 1`,
-        [userId, patient_id]
-      );
-      if (check.length === 0) {
-        return res.status(403).json({ message: 'You have no appointments with this patient' });
-      }
+    const dentistId = role === 'admin'
+      ? Number(req.body.dentist_id || userId)
+      : Number(userId);
+    const appointment = await getAppointmentForTreatment({
+      appointmentId: Number(appointment_id),
+      patientId: Number(patient_id),
+      dentistId,
+      role,
+    });
+    if (!appointment) {
+      return res.status(400).json({ message: 'The selected appointment does not match this patient and dentist.' });
     }
-
-    const dentistId = role === 'admin' ? (req.body.dentist_id || userId) : userId;
     const cleanTreatment = planned_treatment.trim();
     const cleanNotes = notes ? notes.trim() : null;
 
     const values = validTeeth.map(tooth => [
+      appointment.id,
       patient_id,
       dentistId,
       tooth,
@@ -360,7 +384,7 @@ router.post('/bulk', requireRole('dentist', 'admin'), async (req, res) => {
 
     const [bulkResult] = await pool.query(
       `INSERT INTO treatment_plans
-         (patient_id, dentist_id, tooth_number, planned_treatment, status, notes, date_completed)
+         (appointment_id, patient_id, dentist_id, tooth_number, planned_treatment, status, notes, date_completed)
        VALUES ?`,
       [values]
     );
@@ -371,7 +395,9 @@ router.post('/bulk', requireRole('dentist', 'admin'), async (req, res) => {
       importantDetails: `Patient ID: ${patient_id} | Teeth: ${validTeeth.join(', ')} | Treatment: ${cleanTreatment} | Status: ${planStatus}`,
       patientId: patient_id,
       dentistId,
+      branchId: appointment.branch_id,
       extraDetails: {
+        appointment_id: appointment.id,
         created_count: validTeeth.length,
         tooth_numbers: validTeeth,
         first_insert_id: bulkResult.insertId || null,
@@ -380,7 +406,7 @@ router.post('/bulk', requireRole('dentist', 'admin'), async (req, res) => {
       },
     });
 
-    res.status(201).json({ message: `${validTeeth.length} treatment plans created` });
+    res.status(201).json({ appointment_id: appointment.id, message: `${validTeeth.length} treatment plans created` });
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: 'Server error' });
@@ -389,7 +415,7 @@ router.post('/bulk', requireRole('dentist', 'admin'), async (req, res) => {
 
 router.patch('/:id', requireRole('dentist', 'admin'), async (req, res) => {
   const id = parseInt(req.params.id, 10);
-  const userId = req.user.user_id;
+  const userId = req.user.user_id || req.user.id;
   const role = req.user.role;
   const { planned_treatment, status, notes, date_completed } = req.body;
 
@@ -398,7 +424,7 @@ router.patch('/:id', requireRole('dentist', 'admin'), async (req, res) => {
     if (rows.length === 0) return res.status(404).json({ message: 'Plan not found' });
     const plan = rows[0];
 
-    if (role === 'dentist' && plan.dentist_id !== userId) {
+    if (role === 'dentist' && Number(plan.dentist_id) !== Number(userId)) {
       return res.status(403).json({ message: 'You can only edit your own treatment plans' });
     }
 
@@ -469,7 +495,7 @@ router.patch('/:id', requireRole('dentist', 'admin'), async (req, res) => {
 
 router.delete('/:id', requireRole('dentist', 'admin'), async (req, res) => {
   const id = parseInt(req.params.id, 10);
-  const userId = req.user.user_id;
+  const userId = req.user.user_id || req.user.id;
   const role = req.user.role;
 
   try {
@@ -477,7 +503,7 @@ router.delete('/:id', requireRole('dentist', 'admin'), async (req, res) => {
     if (rows.length === 0) return res.status(404).json({ message: 'Plan not found' });
     const plan = rows[0];
 
-    if (role === 'dentist' && plan.dentist_id !== userId) {
+    if (role === 'dentist' && Number(plan.dentist_id) !== Number(userId)) {
       return res.status(403).json({ message: 'You can only delete your own treatment plans' });
     }
 
@@ -530,7 +556,7 @@ router.post(
       const plan = await loadPlanForAccess(planId, req.user);
       if (!plan) return res.status(404).json({ message: 'Plan not found' });
 
-      if (plan.dentist_id !== req.user.user_id) {
+      if (Number(plan.dentist_id) !== Number(req.user.user_id || req.user.id)) {
         return res.status(403).json({ message: 'You can only add attachments to your own treatment plans' });
       }
 

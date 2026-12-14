@@ -552,6 +552,7 @@ export default function RecepPatientProfile() {
                 <thead>
                   <tr>
                     <th style={styles.th}>ID</th>
+                    <th style={styles.th}>Appointment ID</th>
                     <th style={styles.th}>Date</th>
                     <th style={styles.th}>Time</th>
                     <th style={styles.th}>Treatment</th>
@@ -564,7 +565,7 @@ export default function RecepPatientProfile() {
                 <tbody>
                   {pagedPayments.length === 0 ? (
                     <tr>
-                      <td colSpan="7" style={styles.noDataCell}>
+                      <td colSpan="8" style={styles.noDataCell}>
                         No payment details found
                       </td>
                     </tr>
@@ -572,6 +573,7 @@ export default function RecepPatientProfile() {
                     pagedPayments.map((payment) => (
                       <tr key={payment.id}>
                         <td style={styles.td}>{payment.id}</td>
+                        <td style={styles.td}>{payment.appointmentId || 'N/A'}</td>
                         <td style={styles.td}>{payment.date}</td>
                         <td style={styles.td}>{payment.time}</td>
                         <td style={styles.td}>{payment.treatment}</td>
@@ -944,29 +946,22 @@ function mapScheduleData(appointments) {
 
 function normalizeTreatmentHistory(appointments, plans = []) {
   if (!Array.isArray(appointments)) return [];
+  const safePlans = Array.isArray(plans) ? plans : [];
 
   const rows = appointments
     .filter((appointment) => String(appointment.status || '').toLowerCase() === 'completed')
     .map((appointment) => {
-      const serviceName = String(appointment.service_name || '').toLowerCase().trim();
-      let matchingPlans = plans.filter((plan) => {
-        const plannedTreatment = String(plan.planned_treatment || '').toLowerCase().trim();
-        if (!plannedTreatment || !serviceName) return false;
-        return (
-          plannedTreatment === serviceName ||
-          plannedTreatment.includes(serviceName) ||
-          serviceName.includes(plannedTreatment)
-        );
-      });
-
-      if (matchingPlans.length === 0 && plans.length === 1) {
-        matchingPlans = plans;
-      }
-
+      // Only use plans explicitly linked to this appointment.
+      // Do not match by treatment name because the same treatment can appear
+      // in more than one appointment.
+      const matchingPlans = safePlans.filter(
+        (plan) => Number(plan.appointment_id) === Number(appointment.id)
+      );
       const noteMeta = parseRescheduleNote(appointment.dentist_note || '');
 
       return {
         id: appointment.id,
+        appointmentId: appointment.id,
         historyKey: getCompletedVisitKey(appointment),
         date: formatDate(appointment.start_time),
         tooth: matchingPlans.map((plan) => `#${plan.tooth_number}`).join(', ') || 'N/A',
@@ -988,6 +983,7 @@ function mapPayment(payment) {
 
   return {
     id: `TXN${payment.id}`,
+    appointmentId: payment.appointment_id ? Number(payment.appointment_id) : null,
     date: formatDate(dateValue),
     time: formatTime(dateValue),
     treatment: payment.service_name || 'Treatment not set',
