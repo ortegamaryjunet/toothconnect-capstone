@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../auth/AuthContext';
 import { cancelAppointment as cancelAppointmentRequest, getAppointmentMeta, listAppointments, createAppointment, setAppointmentStatus } from '../api/appointments';
@@ -18,32 +18,17 @@ const pendingPerPage = 4;
 const queuePerPage = 3;
 const historyPerPage = 10;
 
-const scheduleMonths = [
-  'January',
-  'February',
-  'March',
-  'April',
-  'May',
-  'June',
-  'July',
-  'August',
-  'September',
-  'October',
-  'November',
-  'December',
-];
+const scheduleMonths = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
-const paymentMethodLabels = {
-  cash: 'Cash',
-  ewallet: 'E-Wallet',
-  bank_transfer: 'Bank',
-};
+const paymentMethodLabels = { cash: 'Cash', ewallet: 'E-Wallet', bank_transfer: 'Bank' };
 
 const ewalletProviders = ['GCash', 'Maya'];
 const bankProviders = ['Metrobank', 'BDO', 'BPI', 'GoTyme', 'UnionBank', 'RCBC'];
 
 export default function RecepAppointments() {
   const { user } = useAuth();
+  const [searchParams] = useSearchParams();
+  const [highlightedAppointmentId, setHighlightedAppointmentId] = useState(null);
   const recepBranchId = Number(user?.home_branch_id || user?.branches?.[0] || 0) || undefined;
   const [showLogoutModal, setShowLogoutModal] = useState(false);
   const [activeView, setActiveView] = useState('queue');
@@ -76,43 +61,14 @@ export default function RecepAppointments() {
   const [appointmentsLoading, setAppointmentsLoading] = useState(true);
   const [appointmentsError, setAppointmentsError] = useState('');
   const [updatingId, setUpdatingId] = useState(null);
-  const [paymentModal, setPaymentModal] = useState({
-    show: false,
-    appointment: null,
-    method: 'cash',
-    provider: '',
-    amount: '',
-    saving: false,
-  });
+  const [paymentModal, setPaymentModal] = useState({ show: false, appointment: null, method: 'cash', provider: '', amount: '', saving: false });
   const [paymentError, setPaymentError] = useState('');
   const [cancelReasonModal, setCancelReasonModal] = useState({ show: false, appointmentId: null });
   const [cancelReasonText, setCancelReasonText] = useState('');
   const [cancelReasonError, setCancelReasonError] = useState('');
-  const [confirmActionModal, setConfirmActionModal] = useState({
-    show: false,
-    type: '',
-    appointmentId: null,
-    title: '',
-    message: '',
-    rows: [],
-    confirmText: '',
-    confirmStyle: 'gold',
-  });
+  const [confirmActionModal, setConfirmActionModal] = useState({ show: false, type: '', appointmentId: null, title: '', message: '', rows: [], confirmText: '', confirmStyle: 'gold' });
   const [rescheduleCancelConfirm, setRescheduleCancelConfirm] = useState(false);
-  const [rescheduleModal, setRescheduleModal] = useState({
-    show: false,
-    appointment: null,
-    calendarMonth: new Date().getMonth(),
-    calendarYear: new Date().getFullYear(),
-    selectedDate: '',
-    selectedTime: '',
-    availableSlots: [],
-    loadingSlots: false,
-    dentistOnLeave: false,
-    dentistLeaveInfo: null,
-    saving: false,
-  });
-
+  const [rescheduleModal, setRescheduleModal] = useState({ show: false, appointment: null, calendarMonth: new Date().getMonth(), calendarYear: new Date().getFullYear(), selectedDate: '', selectedTime: '', availableSlots: [], loadingSlots: false, dentistOnLeave: false, dentistLeaveInfo: null, saving: false });
   const [rescheduleReasonText, setRescheduleReasonText] = useState('');
   const [rescheduleError, setRescheduleError] = useState('');
   const [showProfileMenu, setShowProfileMenu] = useState(false);
@@ -147,17 +103,8 @@ export default function RecepAppointments() {
   const isSmallScreen = screenWidth <= 1200;
   const isCalendarCompact = screenWidth <= 650;
 
-  const styles = createRecepAppointmentsStyles({
-    isMobile,
-    isVerySmall,
-    isSmallScreen,
-    isCalendarCompact,
-  });
-
-  const scheduleStyles = createRecepAppointmentFormStyles({
-    isMobile: screenWidth <= 900,
-    isVerySmall,
-  });
+  const styles = createRecepAppointmentsStyles({ isMobile, isVerySmall, isSmallScreen, isCalendarCompact });
+  const scheduleStyles = createRecepAppointmentFormStyles({ isMobile: screenWidth <= 900, isVerySmall });
 
   const scheduleYearOptions = useMemo(() => {
     const currentYear = new Date().getFullYear();
@@ -212,16 +159,7 @@ export default function RecepAppointments() {
   }, []);
 
   useEffect(() => {
-    if (
-      showLogoutModal ||
-      showKitModal ||
-      showKitAddConfirmModal ||
-      showKitCancelConfirmModal ||
-      showKitEditConfirmModal ||
-      showKitSubmitConfirmModal ||
-      showKitUpdateConfirmModal ||
-      kitSuccessModal.show
-    ) {
+    if (showLogoutModal || showKitModal || showKitAddConfirmModal || showKitCancelConfirmModal || showKitEditConfirmModal || showKitSubmitConfirmModal || showKitUpdateConfirmModal || kitSuccessModal.show) {
       document.body.style.overflow = 'hidden';
     } else {
       document.body.style.overflow = '';
@@ -436,6 +374,47 @@ export default function RecepAppointments() {
     const start = safeHistoryPage > 0 ? (safeHistoryPage - 1) * historyPerPage : 0;
     return filteredHistory.slice(start, start + historyPerPage);
   }, [filteredHistory, safeHistoryPage]);
+
+  useEffect(() => {
+    const appointmentId = searchParams.get('highlightAppointmentId');
+
+    if (!appointmentId) return;
+
+    setHighlightedAppointmentId(String(appointmentId));
+    setActiveView('history');
+    setSearchText('');
+    setDentistFilter('all');
+    setTreatmentFilter('');
+    setHistoryStatusFilter('all');
+    setHistoryPage(1);
+  }, [searchParams]);
+
+  useEffect(() => {
+    if (!highlightedAppointmentId || filteredHistory.length === 0) return;
+
+    const appointmentIndex = filteredHistory.findIndex(
+      (appointment) => String(appointment.id) === highlightedAppointmentId
+    );
+
+    if (appointmentIndex !== -1) {
+      setHistoryPage(Math.floor(appointmentIndex / historyPerPage) + 1);
+    }
+  }, [highlightedAppointmentId, filteredHistory]);
+
+  useEffect(() => {
+    if (!highlightedAppointmentId || pagedHistory.length === 0) return;
+
+    const appointmentElement = document.getElementById(
+      `appointment-${highlightedAppointmentId}`
+    );
+
+    if (appointmentElement) {
+      appointmentElement.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      });
+    }
+  }, [highlightedAppointmentId, safeHistoryPage, pagedHistory]);
 
   const receptionistName = user?.name || user?.email || 'Receptionist';
 
@@ -886,23 +865,12 @@ export default function RecepAppointments() {
       setKitAlreadySubmitted(true);
       setKitEditMode(false);
       setOriginalKitItems(kitItems);
-      setKitSubmittedByAppointmentId((current) => ({
-        ...current,
-        [selectedKitAppointment.id]: true,
-      }));
-      setKitSubmitterRoleByAppointmentId((current) => ({
-        ...current,
-        [selectedKitAppointment.id]: user?.role || 'receptionist',
-      }));
-      setKitSubmittedBy({
-        name: user?.name || 'Receptionist',
-        role: user?.role || 'receptionist',
-      });
+      setKitSubmittedByAppointmentId((current) => ({ ...current, [selectedKitAppointment.id]: true }));
+      setKitSubmitterRoleByAppointmentId((current) => ({ ...current, [selectedKitAppointment.id]: user?.role || 'receptionist' }));
+      setKitSubmittedBy({ name: user?.name || 'Receptionist', role: user?.role || 'receptionist' });
+
       if (isEditingSubmitted) {
-        setKitEditedBy({
-          name: user?.name || 'Receptionist',
-          role: user?.role || 'receptionist',
-        });
+        setKitEditedBy({ name: user?.name || 'Receptionist', role: user?.role || 'receptionist' });
         setKitEditedAt(new Date().toISOString());
       }
       window.setTimeout(() => {
@@ -927,8 +895,7 @@ export default function RecepAppointments() {
     [kitItems]
   );
 
-  const kitHasStockError = useMemo(
-    () => kitItems.some((item) =>
+  const kitHasStockError = useMemo(() => kitItems.some((item) =>
       item.inventory_id &&
       item.current_stock !== null &&
       item.current_stock !== undefined &&
@@ -1962,7 +1929,16 @@ export default function RecepAppointments() {
                               const appointmentDate = appointment.sourceDateKey || appointment.fullDate || '-';
 
                               return (
-                                <tr key={appointment.id} style={styles.tr}>
+                                <tr
+                                  id={`appointment-${appointment.id}`}
+                                  key={appointment.id}
+                                  style={{
+                                    ...styles.tr,
+                                    background: String(appointment.id) === highlightedAppointmentId ? '#fff7df' : '#ffffff',
+                                    outline: String(appointment.id) === highlightedAppointmentId ? '2px solid #d4a017' : 'none',
+                                    outlineOffset: '-2px',
+                                  }}
+                                >
                                   <td style={styles.td}>{appointment.name}</td>
                                   <td style={styles.td}>{appointmentDate} · {appointment.time || '-'}</td>
                                   <td style={styles.td}>{appointment.doctor}</td>

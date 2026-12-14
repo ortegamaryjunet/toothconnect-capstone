@@ -256,7 +256,7 @@ export default function RecepNotifications() {
     }
 
     if (notification.relatedType === 'appointment' && notification.relatedId) {
-      navigate('/receptionistAppointments');
+      navigate(`/receptionistAppointments?highlightAppointmentId=${notification.relatedId}`);
       return;
     }
 

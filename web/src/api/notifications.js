@@ -24,3 +24,8 @@ export async function sendTestLowStockNotification() {
   const res = await api.post('/notifications/test-low-stock');
   return res.data;
 }
+
+export async function processNoShowAppointmentNotifications() {
+  const res = await api.post('/notifications/process-no-show');
+  return res.data;
+}
