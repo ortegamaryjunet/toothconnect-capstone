@@ -55,8 +55,6 @@ router.get('/', async (req, res) => {
     }
 
     const userBranches = await loadUserBranches(userId);
-    console.log('Receptionist User:', req.user);
-console.log('Assigned Branches:', userBranches);
 
     if (userBranches.length === 0) {
       return res.json({

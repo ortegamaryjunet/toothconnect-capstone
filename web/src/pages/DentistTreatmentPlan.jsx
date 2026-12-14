@@ -52,7 +52,7 @@ function emptyForm(toothNumber) {
   };
 }
 
-export default function TreatmentPlan({ patientId, appointmentId, isMobile = false }) {
+export default function TreatmentPlan({ patientId, appointmentId, isMobile = false, photoComparisons = [], onDeletePhotoComparison }) {
   const { user } = useAuth();
   const styles = createStyles({ isMobile });
   const uploadInputRef = useRef(null);
@@ -104,7 +104,7 @@ export default function TreatmentPlan({ patientId, appointmentId, isMobile = fal
       const selectedAppointmentId = Number(appointmentId);
       const appointmentPlans = appointmentId
         ? data.filter(plan => Number(plan.appointment_id) === selectedAppointmentId)
-        : data;
+        : [];
       setPlans(appointmentPlans);
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to load treatment plans');
@@ -156,7 +156,7 @@ export default function TreatmentPlan({ patientId, appointmentId, isMobile = fal
 
   function openBracesModal() {
     setEditingPlan(null);
-    setForm({ ...emptyForm(null), applyToAll: true });
+    setForm({ ...emptyForm(null), applyToAll: false });
     setFormError('');
     setModalOpen(true);
   }
@@ -529,15 +529,15 @@ export default function TreatmentPlan({ patientId, appointmentId, isMobile = fal
         <div style={styles.cardHeader}>
           <h3 style={{ ...styles.cardTitle, margin: 0 }}>Treatment Plan</h3>
           {canEdit && (
-            <button style={styles.bracesBtn} onClick={openBracesModal}>
-              Add All Teeth
+            <button type="button" style={styles.bracesBtn} onClick={openBracesModal} disabled={!appointmentId}>
+              Add Treatment Plan
             </button>
           )}
         </div>
 
         {error && <div style={styles.errorBox}>{error}</div>}
         {!appointmentId && canEdit && (
-          <div style={styles.errorBox}>Select an appointment before adding a treatment plan.</div>
+          <div style={styles.errorBox}>Select an appointment in the patient profile before viewing or adding treatment plans.</div>
         )}
         {loading && <div style={styles.loadingBox}>Loading...</div>}
 
@@ -550,13 +550,14 @@ export default function TreatmentPlan({ patientId, appointmentId, isMobile = fal
                 <th style={styles.th}>Status</th>
                 <th style={styles.th}>Notes</th>
                 <th style={styles.th}>Date Completed</th>
+                <th style={styles.th}>Photo Comparison</th>
                 <th style={styles.th}>Action</th>
               </tr>
             </thead>
             <tbody>
               {!loading && plans.length === 0 ? (
                 <tr>
-                  <td colSpan={6} style={styles.emptyRow}>
+                  <td colSpan={7} style={styles.emptyRow}>
                     No treatment plans yet.{canEdit ? ' Click a tooth to add one.' : ''}
                   </td>
                 </tr>
@@ -578,6 +579,32 @@ export default function TreatmentPlan({ patientId, appointmentId, isMobile = fal
                     <td style={styles.td}>{plan.notes || '—'}</td>
                     <td style={styles.td}>
                       {plan.date_completed ? plan.date_completed.slice(0, 10) : '—'}
+                    </td>
+                    <td style={{ ...styles.td, minWidth: 190 }}>
+                      {photoComparisons.filter(record => String(record.treatment_plan_id) === String(plan.id)).length > 0 ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                          {photoComparisons.filter(record => String(record.treatment_plan_id) === String(plan.id)).map(record => (
+                            <div key={record.chart_id} style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                              <a href={attachmentUrl(record.before_image)} target="_blank" rel="noreferrer" title="View before photo">
+                                <img src={attachmentUrl(record.before_image)} alt="Before treatment" style={{ width: 48, height: 42, objectFit: 'cover', borderRadius: 6, border: '1px solid #e2e8f0' }} />
+                              </a>
+                              <a href={attachmentUrl(record.after_image)} target="_blank" rel="noreferrer" title="View after photo">
+                                <img src={attachmentUrl(record.after_image)} alt="After treatment" style={{ width: 48, height: 42, objectFit: 'cover', borderRadius: 6, border: '1px solid #e2e8f0' }} />
+                              </a>
+                              <button
+                                type="button"
+                                title="Delete photo comparison"
+                                onClick={() => onDeletePhotoComparison?.(record.chart_id)}
+                                style={{ ...styles.viewBtn, padding: '6px 8px', minWidth: 0 }}
+                              >
+                                <i className="fi fi-rr-trash"></i>
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <span style={{ color: '#94a3b8', fontSize: 12 }}>No photos uploaded</span>
+                      )}
                     </td>
                     <td style={styles.td}>
                       <div style={styles.actionGroup}>
@@ -830,9 +857,7 @@ export default function TreatmentPlan({ patientId, appointmentId, isMobile = fal
                 onClick={handleSave}
                 disabled={saving}
               >
-                {saving ? 'Saving...' : editingPlan ? 'Save Changes' : form.applyToAll
-                      ? 'Add for All Teeth'
-                      : 'Add Plan'}
+                {saving ? 'Saving...' : editingPlan ? 'Save Changes' : form.applyToAll ? 'Add Plan for All Teeth' : 'Add Treatment Plan'}
               </button>
             </div>
           </div>
@@ -1122,15 +1147,25 @@ export default function TreatmentPlan({ patientId, appointmentId, isMobile = fal
             <div style={styles.confirmIcon}>
               <i className="fi fi-rr-trash" style={styles.confirmIconText}></i>
             </div>
-            
             <h3 style={styles.confirmTitle}>Delete Treatment Plan</h3>
             <p style={styles.confirmText}>
               Are you sure you want to delete the treatment plan for tooth #{planDeleteTarget.tooth_number}? This cannot be undone.
             </p>
-
             <div style={styles.confirmActions}>
-              <button type="button" style={{ ...styles.confirmButton, ...styles.confirmCancelBtn }} onClick={() => setPlanDeleteTarget(null)}>No</button>
-              <button type="button" style={{ ...styles.confirmButton, ...styles.confirmDeleteBtn }} onClick={() => handleDeleteFromView(planDeleteTarget.id)}>Yes</button>
+              <button
+                type="button"
+                style={{ ...styles.confirmButton, ...styles.confirmCancelBtn }}
+                onClick={() => setPlanDeleteTarget(null)}
+              >
+                No
+              </button>
+              <button
+                type="button"
+                style={{ ...styles.confirmButton, ...styles.confirmDeleteBtn }}
+                onClick={() => handleDeleteFromView(planDeleteTarget.id)}
+              >
+                Yes
+              </button>
             </div>
           </div>
         </div>
@@ -1142,13 +1177,27 @@ export default function TreatmentPlan({ patientId, appointmentId, isMobile = fal
             <div style={styles.confirmIcon}>
               <i className="fi fi-rr-exclamation" style={styles.confirmIconText}></i>
             </div>
-
             <h3 style={styles.confirmTitle}>{closeConfirm.title}</h3>
             <p style={styles.confirmText}>{closeConfirm.message}</p>
-            
             <div style={styles.confirmActions}>
-              <button type="button" style={{ ...styles.confirmButton, ...styles.confirmCancelBtn }} onClick={() => setCloseConfirm(null)}>No</button>
-              <button type="button" style={{ ...styles.confirmButton, ...styles.confirmDeleteBtn }} onClick={() => { const onConfirm = closeConfirm.onConfirm; setCloseConfirm(null); onConfirm(); }}>Yes</button>
+              <button
+                type="button"
+                style={{ ...styles.confirmButton, ...styles.confirmCancelBtn }}
+                onClick={() => setCloseConfirm(null)}
+              >
+                No
+              </button>
+              <button
+                type="button"
+                style={{ ...styles.confirmButton, ...styles.confirmDeleteBtn }}
+                onClick={() => {
+                  const onConfirm = closeConfirm.onConfirm;
+                  setCloseConfirm(null);
+                  onConfirm();
+                }}
+              >
+                Yes
+              </button>
             </div>
           </div>
         </div>
@@ -1219,13 +1268,23 @@ function formatFileSize(value) {
 function getPlanChangeRows(original, next) {
   const originalDate = original.date_completed ? original.date_completed.slice(0, 10) : '';
   const changedFields = [
-    original.planned_treatment !== (next.planned_treatment_option === 'Other' ? next.other_treatment : next.planned_treatment_option ) ? 'Planned Treatment' : '', original.status !== next.status ? 'Status' : '',
-    (original.notes || '') !== (next.notes || '') ? 'Notes' : '', originalDate !== (next.date_completed || '') ? 'Date Completed' : '',
+    original.planned_treatment !== (
+      next.planned_treatment_option === 'Other'
+        ? next.other_treatment
+        : next.planned_treatment_option
+    ) ? 'Planned Treatment' : '',
+    original.status !== next.status ? 'Status' : '',
+    (original.notes || '') !== (next.notes || '') ? 'Notes' : '',
+    originalDate !== (next.date_completed || '') ? 'Date Completed' : '',
   ].filter(Boolean);
 
   return [
     ['Tooth', `#${next.tooth_number}`],
-    ['Planned Treatment', next.planned_treatment_option === 'Other' ? next.other_treatment || 'N/A' : next.planned_treatment_option || 'N/A' ],
+    ['Planned Treatment',
+      next.planned_treatment_option === 'Other'
+        ? next.other_treatment || 'N/A'
+        : next.planned_treatment_option || 'N/A'
+    ],
     ['Status', STATUS_OPTIONS.find(item => item.value === next.status)?.label || next.status || 'N/A'],
     ['Notes', next.notes || 'N/A'],
     ['Date Completed', next.date_completed || 'N/A'],

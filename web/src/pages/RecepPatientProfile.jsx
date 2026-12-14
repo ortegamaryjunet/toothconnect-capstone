@@ -8,8 +8,6 @@ import { getTreatmentPlansByPatient } from '../api/treatmentPlans';
 import api from '../api/axios';
 import createRecepPatientProfileStyles from '../styles/RecepPatientProfile';
 import { formatMedicalConditions } from '../utils/patientIntakeDisplay';
-import TreatmentPlan from './DentistTreatmentPlan';
-import TreatmentCourseManager from './TreatmentCourseManager';
 
 const rowsPerPage = 10;
 
@@ -307,30 +305,6 @@ export default function RecepPatientProfile() {
             style={styles.menuItemIcon}
           ></i>
           <span style={styles.menuItemText}>Schedule</span>
-        </button>
-
-        <button
-          type="button"
-          style={{
-            ...styles.menuItem,
-            ...(activeSection === 'history' ? styles.menuItemActive : {}),
-          }}
-          onClick={() => showSection('history')}
-        >
-          <i className="fi fi-rr-time-past" style={styles.menuItemIcon}></i>
-          <span style={styles.menuItemText}>Treatment History</span>
-        </button>
-
-        <button
-          type="button"
-          style={{
-            ...styles.menuItem,
-            ...(activeSection === 'plan' ? styles.menuItemActive : {}),
-          }}
-          onClick={() => showSection('plan')}
-        >
-          <i className="fi fi-rr-tooth" style={styles.menuItemIcon}></i>
-          <span style={styles.menuItemText}>Treatment Plan</span>
         </button>
       </aside>
 
@@ -677,97 +651,6 @@ export default function RecepPatientProfile() {
                 }
               />
             </div>
-          </section>
-        )}
-
-        {activeSection === 'history' && (
-          <section style={styles.contentSection}>
-            <div style={styles.sectionHeader}>
-              <div>
-                <h3 style={styles.bannerTitle}>Treatment History</h3>
-                <p style={styles.bannerText}>
-                  Completed treatments and uploaded treatment attachments.
-                </p>
-              </div>
-            </div>
-
-            <div style={styles.paymentTableContainer}>
-              <table style={{ ...styles.paymentTable, minWidth: 900 }}>
-                <thead>
-                  <tr>
-                    <th style={styles.th}>Date</th>
-                    <th style={styles.th}>Tooth No/s</th>
-                    <th style={styles.th}>Procedure</th>
-                    <th style={styles.th}>Dentist</th>
-                    <th style={styles.th}>Note</th>
-                    <th style={styles.th}>Status</th>
-                    <th style={styles.th}>Attachment</th>
-                  </tr>
-                </thead>
-
-                <tbody>
-                  {pagedTreatmentHistory.length === 0 ? (
-                    <tr>
-                      <td colSpan="7" style={styles.noDataCell}>
-                        No treatment history found.
-                      </td>
-                    </tr>
-                  ) : (
-                    pagedTreatmentHistory.map((item) => (
-                      <tr key={item.id}>
-                        <td style={styles.td}>{item.date}</td>
-                        <td style={styles.td}>{item.tooth}</td>
-                        <td style={styles.td}>{item.procedure}</td>
-                        <td style={styles.td}>{item.dentist}</td>
-                        <td style={styles.td}>
-                          <TreatmentHistoryNote
-                            styles={styles}
-                            item={item}
-                            onOpenReschedules={setHistoryRescheduleModal}
-                          />
-                        </td>
-                        <td style={styles.td}>
-                          <ScheduleStatusBadge styles={styles} status={item.status} />
-                        </td>
-                        <td style={styles.td}>
-                          <HistoryAttachmentButton
-                            styles={styles}
-                            item={item}
-                            onOpenAttachments={setHistoryAttachmentModal}
-                          />
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-
-              <Pagination
-                styles={styles}
-                page={historyPage}
-                totalPages={historyTotalPages}
-                onPrev={() => setHistoryPage((page) => Math.max(page - 1, 1))}
-                onNext={() =>
-                  setHistoryPage((page) => Math.min(page + 1, historyTotalPages))
-                }
-              />
-            </div>
-          </section>
-        )}
-
-        {activeSection === 'plan' && (
-          <section style={styles.contentSection}>
-            <div style={styles.sectionHeader}>
-              <div>
-                <h3 style={styles.bannerTitle}>Treatment Plan</h3>
-                <p style={styles.bannerText}>
-                  View the patient's dental chart and planned treatments.
-                </p>
-              </div>
-            </div>
-
-            <TreatmentPlan patientId={patientId} isMobile={isMobile} />
-            <TreatmentCourseManager patientId={patientId} />
           </section>
         )}
       </main>

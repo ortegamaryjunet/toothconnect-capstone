@@ -1,5 +1,5 @@
 import { useNavigate, useParams } from 'react-router-dom';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useAuth } from '../auth/AuthContext';
 import { getPatientProfile } from '../api/patients';
@@ -31,6 +31,9 @@ export default function DentistViewProfile() {
   const [patientProfile, setPatientProfile] = useState(null);
   const [loadingPatient, setLoadingPatient] = useState(true);
   const [patientError, setPatientError] = useState('');
+  const [appointments, setAppointments] = useState([]);
+  const [selectedAppointmentId, setSelectedAppointmentId] = useState('');
+  const [appointmentsLoading, setAppointmentsLoading] = useState(false);
   const [showBackModal, setShowBackModal] = useState(false);
 
   const [historyCurrentPage, setHistoryCurrentPage] = useState(1);
@@ -46,28 +49,21 @@ export default function DentistViewProfile() {
   const [photoToothNumber, setPhotoToothNumber] = useState('');
   const [photoProcedure, setPhotoProcedure] = useState('');
   const [photoNotes, setPhotoNotes] = useState('');
-  const [prescriptionRecords, setPrescriptionRecords] = useState([]);
+  const [completedPhotoPlans, setCompletedPhotoPlans] = useState([]);
+  const [selectedPhotoPlanId, setSelectedPhotoPlanId] = useState('');
+  const [beforePhotoFile, setBeforePhotoFile] = useState(null);
+  const [afterPhotoFile, setAfterPhotoFile] = useState(null);
+  const [photoComparisons, setPhotoComparisons] = useState([]);
+  const [photoLoading, setPhotoLoading] = useState(false);
+  const [photoSaving, setPhotoSaving] = useState(false);
+  const [photoError, setPhotoError] = useState('');
+  const [photoSuccess, setPhotoSuccess] = useState('');
+  const beforePhotoInputRef = useRef(null);
+  const afterPhotoInputRef = useRef(null);
   const [consentRecords, setConsentRecords] = useState([]);
-  const [followUpRecords, setFollowUpRecords] = useState([]);
-  const [showPrescriptionForm, setShowPrescriptionForm] = useState(false);
   const [showConsentForm, setShowConsentForm] = useState(false);
-  const [showFollowUpForm, setShowFollowUpForm] = useState(false);
   const [feedbackModal, setFeedbackModal] = useState(null);
-  const [prescriptionForm, setPrescriptionForm] = useState({ medicine: '', dosage: '', frequency: '', duration: '', instructions: '' });
   const [consentForm, setConsentForm] = useState({ procedure: '', consentDate: '', status: 'Pending', notes: '' });
-  const [followUpForm, setFollowUpForm] = useState({ date: '', reason: '', notes: '', status: 'Scheduled' });
-  const [editingPrescriptionId, setEditingPrescriptionId] = useState(null);
-  const [editingFollowUpId, setEditingFollowUpId] = useState(null);
-  const [prescriptionSearch, setPrescriptionSearch] = useState('');
-  const [prescriptionStartDate, setPrescriptionStartDate] = useState('');
-  const [prescriptionEndDate, setPrescriptionEndDate] = useState('');
-  const [followUpSearch, setFollowUpSearch] = useState('');
-  const [followUpStartDate, setFollowUpStartDate] = useState('');
-  const [followUpEndDate, setFollowUpEndDate] = useState('');
-  const [prescriptionCurrentPage, setPrescriptionCurrentPage] = useState(1);
-  const [followUpCurrentPage, setFollowUpCurrentPage] = useState(1);
-  const [prescriptionSortOrder, setPrescriptionSortOrder] = useState('recent');
-  const [followUpSortOrder, setFollowUpSortOrder] = useState('recent');
 
   const isMobile = screenWidth <= 850;
   const isSmallScreen = screenWidth <= 1200;
@@ -98,6 +94,41 @@ export default function DentistViewProfile() {
     const procs = treatmentHistory.map((item) => item.procedure).filter(Boolean);
     return [...new Set(procs)];
   }, [treatmentHistory]);
+
+  useEffect(() => {
+    if (!patientId) return;
+
+    let cancelled = false;
+
+    async function loadPatientAppointments() {
+      setAppointmentsLoading(true);
+      try {
+        const result = await listAppointments({ patient_id: patientId });
+        const rows = Array.isArray(result) ? result : Array.isArray(result?.data) ? result.data : Array.isArray(result?.appointments) ? result.appointments : [];
+        if (!cancelled) {
+          const patientAppointments = rows.filter((item) => {
+            const status = String(item.status || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+            return String(item.patient_id) === String(patientId) && status !== 'no_show' && status !== 'noshow';
+          });
+          setAppointments(patientAppointments);
+          setSelectedAppointmentId((current) => {
+            if (current && patientAppointments.some((item) => String(item.id ?? item.appointment_id) === String(current))) return current;
+            const activeAppointment = patientAppointments.find((item) => !['completed', 'cancelled'].includes(String(item.status || '').toLowerCase()));
+            const selected = activeAppointment || patientAppointments[0];
+            return selected ? String(selected.id ?? selected.appointment_id) : '';
+          });
+        }
+      } catch (error) {
+        console.error('Load patient appointments error:', error);
+        if (!cancelled) setAppointments([]);
+      } finally {
+        if (!cancelled) setAppointmentsLoading(false);
+      }
+    }
+
+    loadPatientAppointments();
+    return () => { cancelled = true; };
+  }, [patientId]);
 
   useEffect(() => {
     if (!patientId) return;
@@ -144,41 +175,76 @@ export default function DentistViewProfile() {
     loadTreatmentHistory();
   }, [patientId]);
 
-  useEffect(() => {
-    if (!patientId) return;
 
-    const loadClinicalRecords = async () => {
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadPhotoComparisonData() {
+      if (!patientId) return;
+      setPhotoLoading(true);
+      setPhotoError('');
+
       try {
-        const [prescriptionsResponse, followUpsResponse] = await Promise.all([
-          api.get(`/prescriptions/patient/${patientId}`),
-          api.get(`/follow-ups/patient/${patientId}`),
+        const [plansResponse, comparisonsResponse] = await Promise.all([
+          getTreatmentPlansByPatient(patientId),
+          api.get(`/dental-chart/patient/${patientId}`),
         ]);
 
-        setPrescriptionRecords((prescriptionsResponse.data?.data || []).map((item) => ({
-          ...item,
-          id: item.prescription_id,
-          medicine: item.medicine_name,
-          createdAt: item.prescribed_at,
-        })));
+        const plans = Array.isArray(plansResponse)
+          ? plansResponse
+          : Array.isArray(plansResponse?.data)
+            ? plansResponse.data
+            : Array.isArray(plansResponse?.data?.data)
+              ? plansResponse.data.data
+              : Array.isArray(plansResponse?.plans)
+                ? plansResponse.plans
+                : [];
+        const records = Array.isArray(comparisonsResponse?.data?.data)
+          ? comparisonsResponse.data.data
+          : Array.isArray(comparisonsResponse?.data)
+            ? comparisonsResponse.data
+            : [];
 
-        setFollowUpRecords((followUpsResponse.data?.data || []).map((item) => ({
-          ...item,
-          id: item.follow_up_id,
-          date: item.follow_up_date,
-          createdAt: item.created_at,
-        })));
+        if (!cancelled) {
+          const completedPlans = plans.filter((plan) =>
+            String(plan.status || '').toLowerCase() === 'completed' &&
+            (!selectedAppointmentId || String(plan.appointment_id) === String(selectedAppointmentId))
+          );
+          setCompletedPhotoPlans(completedPlans);
+          setPhotoComparisons(records.filter((record) =>
+            !selectedAppointmentId || String(record.appointment_id) === String(selectedAppointmentId)
+          ));
+          setSelectedPhotoPlanId((current) =>
+            current && completedPlans.some((plan) => String(plan.id) === String(current))
+              ? current
+              : ''
+          );
+        }
       } catch (error) {
-        console.error('Load clinical records error:', error);
-        setFeedbackModal({
-          title: 'Unable to Load Records',
-          message: error.response?.data?.message || 'Unable to load prescriptions and follow-up records.',
-          type: 'error',
-        });
+        console.error('Load tooth photo comparisons error:', error);
+        if (!cancelled) {
+          setCompletedPhotoPlans([]);
+          setPhotoComparisons([]);
+          setPhotoError(error.response?.data?.message || 'Unable to load tooth photo comparisons.');
+        }
+      } finally {
+        if (!cancelled) setPhotoLoading(false);
       }
-    };
+    }
 
-    loadClinicalRecords();
-  }, [patientId]);
+    loadPhotoComparisonData();
+    return () => { cancelled = true; };
+  }, [patientId, selectedAppointmentId]);
+
+  useEffect(() => {
+    setBeforePhotoFile(null);
+    setAfterPhotoFile(null);
+    setPhotoNotes('');
+    setPhotoError('');
+    setPhotoSuccess('');
+    if (beforePhotoInputRef.current) beforePhotoInputRef.current.value = '';
+    if (afterPhotoInputRef.current) afterPhotoInputRef.current.value = '';
+  }, [selectedPhotoPlanId, selectedAppointmentId]);
 
   useEffect(() => {
     function handleResize() {
@@ -209,160 +275,12 @@ export default function DentistViewProfile() {
     };
   }, []);
 
-  const handleSaveFollowUp = async () => {
-    const { date, reason, notes } = followUpForm;
 
-    if (!date || !reason.trim()) {
-      setFeedbackModal({ title: 'Incomplete Information', message: 'Please complete all required follow-up fields.', type: 'warning' });
-      return;
-    }
 
-    try {
-      const payload = {
-        patient_id: patientId,
-        dentist_id: user?.id,
-        follow_up_date: date,
-        reason: reason.trim(),
-        notes: notes.trim() || null,
-      };
 
-      const response = editingFollowUpId
-        ? await api.put(`/follow-ups/${editingFollowUpId}`, { ...payload, status: followUpForm.status })
-        : await api.post('/follow-ups', payload);
 
-      const saved = response.data?.data || { ...payload, follow_up_id: editingFollowUpId, status: followUpForm.status || 'Scheduled' };
-      const normalized = { ...saved, id: saved.follow_up_id || editingFollowUpId, date: saved.follow_up_date || date };
 
-      setFollowUpRecords((records) => editingFollowUpId
-        ? records.map((record) => record.id === editingFollowUpId ? { ...record, ...normalized } : record)
-        : [normalized, ...records]);
 
-      setFollowUpForm({ date: '', reason: '', notes: '', status: 'Scheduled' });
-      setEditingFollowUpId(null);
-      setShowFollowUpForm(false);
-      setFeedbackModal({ title: editingFollowUpId ? 'Follow-up Updated' : 'Follow-up Saved', message: response.data?.message || 'The follow-up record was saved successfully.', type: 'success' });
-    } catch (error) {
-      console.error('Save follow-up error:', error);
-      setFeedbackModal({ title: 'Unable to Save Follow-up', message: error.response?.data?.message || 'Something went wrong while saving the follow-up.', type: 'error' });
-    }
-  };
-
-  const handleSavePrescription = async () => {
-    const { medicine, dosage, frequency, duration, instructions } = prescriptionForm;
-
-    if (!medicine.trim() || !dosage.trim() || !frequency.trim() || !duration.trim()) {
-      setFeedbackModal({ title: 'Incomplete Information', message: 'Please complete all required prescription fields.', type: 'warning' });
-      return;
-    }
-
-    try {
-      const payload = {
-        patient_id: patientId,
-        dentist_id: user?.id,
-        medicine_name: medicine.trim(),
-        dosage: dosage.trim(),
-        frequency: frequency.trim(),
-        duration: duration.trim(),
-        instructions: instructions.trim() || null,
-      };
-
-      const response = editingPrescriptionId
-        ? await api.put(`/prescriptions/${editingPrescriptionId}`, payload)
-        : await api.post('/prescriptions', payload);
-
-      const saved = response.data?.data || { ...payload, prescription_id: editingPrescriptionId };
-      const normalized = { ...saved, id: saved.prescription_id || editingPrescriptionId, medicine: saved.medicine_name || medicine };
-
-      setPrescriptionRecords((records) => editingPrescriptionId
-        ? records.map((record) => record.id === editingPrescriptionId ? { ...record, ...normalized } : record)
-        : [normalized, ...records]);
-
-      setPrescriptionForm({ medicine: '', dosage: '', frequency: '', duration: '', instructions: '' });
-      setEditingPrescriptionId(null);
-      setShowPrescriptionForm(false);
-      setFeedbackModal({ title: editingPrescriptionId ? 'Prescription Updated' : 'Prescription Saved', message: response.data?.message || 'The prescription was saved successfully.', type: 'success' });
-    } catch (error) {
-      console.error('Save prescription error:', error);
-      setFeedbackModal({ title: 'Unable to Save Prescription', message: error.response?.data?.message || 'Something went wrong while saving the prescription.', type: 'error' });
-    }
-  };
-
-  const startEditPrescription = (record) => {
-    setEditingPrescriptionId(record.id);
-    setPrescriptionForm({
-      medicine: record.medicine_name || record.medicine || '',
-      dosage: record.dosage || '',
-      frequency: record.frequency || '',
-      duration: record.duration || '',
-      instructions: record.instructions || '',
-    });
-    setShowPrescriptionForm(true);
-  };
-
-  const startEditFollowUp = (record) => {
-    setEditingFollowUpId(record.id);
-    setFollowUpForm({
-      date: String(record.follow_up_date || record.date || '').slice(0, 10),
-      reason: record.reason || '',
-      notes: record.notes || '',
-      status: record.status || 'Scheduled',
-    });
-    setShowFollowUpForm(true);
-  };
-
-  const filteredPrescriptionRecords = useMemo(() => {
-    const search = prescriptionSearch.trim().toLowerCase();
-    return prescriptionRecords.filter((record) => {
-      const searchable = [record.medicine_name, record.medicine, record.dosage, record.frequency, record.duration, record.instructions].join(' ').toLowerCase();
-      const date = String(record.prescribed_at || record.createdAt || '').slice(0, 10);
-      return searchable.includes(search) && (!prescriptionStartDate || date >= prescriptionStartDate) && (!prescriptionEndDate || date <= prescriptionEndDate);
-    });
-  }, [prescriptionRecords, prescriptionSearch, prescriptionStartDate, prescriptionEndDate]);
-
-  const sortedFilteredPrescriptionRecords = useMemo(() => {
-    return [...filteredPrescriptionRecords].sort((a, b) => {
-      const dateA = new Date(a.prescribed_at || a.createdAt || 0).getTime();
-      const dateB = new Date(b.prescribed_at || b.createdAt || 0).getTime();
-      return prescriptionSortOrder === 'recent' ? dateB - dateA : dateA - dateB;
-    });
-  }, [filteredPrescriptionRecords, prescriptionSortOrder]);
-
-  const prescriptionTotalPages = Math.ceil(sortedFilteredPrescriptionRecords.length / rowsPerPage);
-  const paginatedPrescriptionRecords = useMemo(() => {
-    const start = (prescriptionCurrentPage - 1) * rowsPerPage;
-    return sortedFilteredPrescriptionRecords.slice(start, start + rowsPerPage);
-  }, [sortedFilteredPrescriptionRecords, prescriptionCurrentPage]);
-
-  const filteredFollowUpRecords = useMemo(() => {
-    const search = followUpSearch.trim().toLowerCase();
-    return followUpRecords.filter((record) => {
-      const searchable = [record.reason, record.notes, record.status].join(' ').toLowerCase();
-      const date = String(record.follow_up_date || record.date || '').slice(0, 10);
-      return searchable.includes(search) && (!followUpStartDate || date >= followUpStartDate) && (!followUpEndDate || date <= followUpEndDate);
-    });
-  }, [followUpRecords, followUpSearch, followUpStartDate, followUpEndDate]);
-
-  const sortedFilteredFollowUpRecords = useMemo(() => {
-    return [...filteredFollowUpRecords].sort((a, b) => {
-      const dateA = new Date(a.follow_up_date || a.date || 0).getTime();
-      const dateB = new Date(b.follow_up_date || b.date || 0).getTime();
-      return followUpSortOrder === 'recent' ? dateB - dateA : dateA - dateB;
-    });
-  }, [filteredFollowUpRecords, followUpSortOrder]);
-
-  const followUpTotalPages = Math.ceil(sortedFilteredFollowUpRecords.length / rowsPerPage);
-  const paginatedFollowUpRecords = useMemo(() => {
-    const start = (followUpCurrentPage - 1) * rowsPerPage;
-    return sortedFilteredFollowUpRecords.slice(start, start + rowsPerPage);
-  }, [sortedFilteredFollowUpRecords, followUpCurrentPage]);
-
-  useEffect(() => {
-    setPrescriptionCurrentPage(1);
-  }, [prescriptionSearch, prescriptionStartDate, prescriptionEndDate, prescriptionSortOrder]);
-
-  useEffect(() => {
-    setFollowUpCurrentPage(1);
-  }, [followUpSearch, followUpStartDate, followUpEndDate, followUpSortOrder]);
 
   const filteredTreatmentHistory = useMemo(() => {
     const search = historySearch.toLowerCase().trim();
@@ -409,6 +327,86 @@ export default function DentistViewProfile() {
   useEffect(() => {
     setHistoryCurrentPage(1);
   }, [historySearch, historyDentistFilter, historyProcedureFilter, historyStartDate, historyEndDate]);
+
+  const selectedPhotoPlan = completedPhotoPlans.find(
+    (plan) => String(plan.id) === String(selectedPhotoPlanId)
+  );
+
+  function getPhotoImageUrl(path) {
+    if (!path) return '';
+    if (/^https?:\/\//i.test(path)) return path;
+    const baseUrl = String(api.defaults.baseURL || '').replace(/\/api\/?$/, '');
+    return `${baseUrl}${String(path).startsWith('/') ? path : `/${path}`}`;
+  }
+
+  async function handleSavePhotoComparison() {
+    setPhotoError('');
+    setPhotoSuccess('');
+
+    if (!selectedAppointmentId || !selectedPhotoPlan) {
+      setPhotoError('Please select a completed treatment plan.');
+      return;
+    }
+    if (!beforePhotoFile || !afterPhotoFile) {
+      setPhotoError('Please upload both the before and after photos.');
+      return;
+    }
+    if (!String(beforePhotoFile.type || '').startsWith('image/') || !String(afterPhotoFile.type || '').startsWith('image/')) {
+      setPhotoError('Please select image files only.');
+      return;
+    }
+
+    const selectedAppointment = appointments.find(
+      (appointment) => String(appointment.id ?? appointment.appointment_id) === String(selectedAppointmentId)
+    );
+    const dentistId = selectedPhotoPlan.dentist_id ?? selectedAppointment?.dentist_id ?? user?.id ?? user?.user_id;
+    if (!dentistId) {
+      setPhotoError('Unable to identify the dentist for this treatment plan.');
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append('appointment_id', String(selectedAppointmentId));
+    formData.append('treatment_plan_id', String(selectedPhotoPlan.id));
+    formData.append('patient_id', String(patientId));
+    formData.append('dentist_id', String(dentistId));
+    formData.append('beforeImage', beforePhotoFile);
+    formData.append('afterImage', afterPhotoFile);
+    formData.append('notes', photoNotes);
+
+    setPhotoSaving(true);
+    try {
+      const response = await api.post('/dental-chart', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      const savedRecord = response.data?.data;
+      if (savedRecord) {
+        setPhotoComparisons((current) => [savedRecord, ...current]);
+      }
+      setBeforePhotoFile(null);
+      setAfterPhotoFile(null);
+      setPhotoNotes('');
+      if (beforePhotoInputRef.current) beforePhotoInputRef.current.value = '';
+      if (afterPhotoInputRef.current) afterPhotoInputRef.current.value = '';
+      setPhotoSuccess('Tooth photo comparison saved successfully.');
+    } catch (error) {
+      setPhotoError(error.response?.data?.message || 'Failed to save tooth photo comparison.');
+    } finally {
+      setPhotoSaving(false);
+    }
+  }
+
+  async function handleDeletePhotoComparison(chartId) {
+    if (!window.confirm('Are you sure you want to delete this tooth photo comparison?')) return;
+    setPhotoError('');
+    try {
+      await api.delete(`/dental-chart/${chartId}`);
+      setPhotoComparisons((current) => current.filter((record) => String(record.chart_id) !== String(chartId)));
+      setPhotoSuccess('Tooth photo comparison deleted successfully.');
+    } catch (error) {
+      setPhotoError(error.response?.data?.message || 'Failed to delete tooth photo comparison.');
+    }
+  }
 
   function getStatusStyle(status) {
     const key = String(status || 'Pending').toLowerCase();
@@ -478,15 +476,6 @@ export default function DentistViewProfile() {
       <aside style={styles.sidebar}>
         <button type="button" onClick={() => setActiveSection('profile')} style={{ ...styles.menuItem, ...(activeSection === 'profile' ? styles.menuItemActive : {}) }}>
           <i className="fi fi-rr-id-badge" style={styles.menuItemIcon}></i><span style={styles.menuItemText}>Patient Details</span>
-        </button>
-        <button type="button" onClick={() => setActiveSection('dentalChart')} style={{ ...styles.menuItem, ...(activeSection === 'dentalChart' ? styles.menuItemActive : {}) }}>
-          <i className="fi fi-rr-tooth" style={styles.menuItemIcon}></i><span style={styles.menuItemText}>Dental Chart</span>
-        </button>
-        <button type="button" onClick={() => setActiveSection('followups')} style={{ ...styles.menuItem, ...(activeSection === 'followups' ? styles.menuItemActive : {}) }}>
-          <i className="fi fi-rr-calendar-check" style={styles.menuItemIcon}></i><span style={styles.menuItemText}>Follow-up Records</span>
-        </button>
-        <button type="button" onClick={() => setActiveSection('prescriptions')} style={{ ...styles.menuItem, ...(activeSection === 'prescriptions' ? styles.menuItemActive : {}) }}>
-          <i className="fi fi-rr-prescription" style={styles.menuItemIcon}></i><span style={styles.menuItemText}>Prescriptions</span>
         </button>
         <button type="button" onClick={() => setActiveSection('plan')} style={{ ...styles.menuItem, ...(activeSection === 'plan' ? styles.menuItemActive : {}) }}>
           <i className="fi fi-rr-tooth" style={styles.menuItemIcon}></i><span style={styles.menuItemText}>Treatment Plan</span>
@@ -664,148 +653,85 @@ export default function DentistViewProfile() {
           </section>
         )}
 
-        {activeSection === 'dentalChart' && (
-          <section>
-            <SectionBanner styles={styles} title="Dental Chart" text="Upload and save tooth photos from each treatment visit. Compare the before and after images and review previous uploads." />
-
-            <div style={{ ...styles.infoCard, marginBottom: 20, padding: 22, borderRadius: 14, border: '1px solid #f0c5d3', boxShadow: '0 2px 10px rgba(59, 21, 37, 0.04)' }}>
-              <h3 style={{ ...styles.infoCardTitle, marginBottom: 6 }}>Add Tooth Photo Comparison</h3>
-              <p style={{ ...styles.infoLabel, marginBottom: 20 }}>Choose the before and after photos, then add the treatment details and notes.</p>
-
-              <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: 16 }}>
-                {[{ label: 'Before Treatment', value: beforeToothImage, setter: setBeforeToothImage }, { label: 'After Treatment', value: afterToothImage, setter: setAfterToothImage }].map((item) => (
-                  <label key={item.label} style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: 16, border: '1px dashed #e5b8c8', borderRadius: 12, background: '#fffafb', color: '#3b1525', fontWeight: 600, fontSize: 13 }}>
-                    <span>{item.label}</span>
-                    <input type="file" accept="image/*" onChange={(event) => { const file = event.target.files?.[0]; if (file) item.setter({ url: URL.createObjectURL(file), name: file.name, file }); }} style={{ width: '100%', maxWidth: '100%' }} />
-                    {item.value && <span style={{ color: '#916777', fontSize: 12, overflowWrap: 'anywhere' }}>Selected: {item.value.name}</span>}
-                  </label>
-                ))}
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: 14, marginTop: 18 }}>
-                <label style={formLabelStyle}>Tooth Number<input value={photoToothNumber} onChange={(event) => setPhotoToothNumber(event.target.value)} placeholder="e.g. 16" style={formInputStyle} /></label>
-                <label style={formLabelStyle}>Procedure / Treatment<input value={photoProcedure} onChange={(event) => setPhotoProcedure(event.target.value)} placeholder="e.g. Dental filling" style={formInputStyle} /></label>
-              </div>
-
-              <label style={{ ...formLabelStyle, display: 'block', marginTop: 16 }}>Notes<textarea value={photoNotes} onChange={(event) => setPhotoNotes(event.target.value)} placeholder="Add observations, tooth condition, or treatment details..." rows={3} style={{ ...formInputStyle, resize: 'vertical' }} /></label>
-
-              <button type="button" disabled={!beforeToothImage || !afterToothImage} onClick={() => { setDentalPhotoRecords((records) => [{ id: Date.now(), before: beforeToothImage, after: afterToothImage, uploadedAt: new Date().toISOString(), toothNumber: photoToothNumber, procedure: photoProcedure, notes: photoNotes }, ...records]); setBeforeToothImage(null); setAfterToothImage(null); setPhotoToothNumber(''); setPhotoProcedure(''); setPhotoNotes(''); setComparisonPosition(50); }} style={{ ...primaryActionStyle, marginTop: 18, opacity: !beforeToothImage || !afterToothImage ? 0.5 : 1, cursor: !beforeToothImage || !afterToothImage ? 'not-allowed' : 'pointer' }}>Save Photo Comparison</button>
-            </div>
-
-            {dentalPhotoRecords.map((record) => (
-              <div key={record.id} style={{ ...styles.infoCard, marginBottom: 16, padding: 20, minWidth: 0, borderRadius: 14, border: '1px solid #f0c5d3', boxShadow: '0 2px 10px rgba(59, 21, 37, 0.04)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
-                  <h3 style={{ ...styles.infoCardTitle, margin: 0 }}>Tooth {record.toothNumber || 'Not specified'} {record.procedure ? `• ${record.procedure}` : ''}</h3>
-                  <span style={{ ...styles.infoLabel, fontSize: 12 }}>Uploaded: {formatDateTime(record.uploadedAt)}</span>
-                </div>
-                <PhotoComparison before={record.before} after={record.after} />
-                {record.notes && <p style={{ ...styles.infoLabel, marginTop: 14, whiteSpace: 'pre-wrap', lineHeight: 1.6 }}><strong>Notes:</strong> {record.notes}</p>}
-              </div>
-            ))}
-
-            {dentalPhotoRecords.length === 0 && <div style={{ ...styles.emptyBox, padding: 30, borderRadius: 12, textAlign: 'center' }}>No saved tooth photo comparisons yet. Upload both photos and select Save Photo Comparison.</div>}
-          </section>
-        )}
-
-        {activeSection === 'prescriptions' && (
-          <section>
-            <SectionBanner styles={styles} title="Prescriptions" text="Add, review, and update medicines prescribed by the dentist for this patient." />
-
-            <button type="button" onClick={() => { setEditingPrescriptionId(null); setPrescriptionForm({ medicine: '', dosage: '', frequency: '', duration: '', instructions: '' }); setShowPrescriptionForm((value) => !value); }} style={primaryActionStyle}>+ Add Prescription</button>
-
-            {showPrescriptionForm && (
-              <div style={{ ...styles.infoCard, marginTop: 16, marginBottom: 20, padding: 22, borderRadius: 14, border: '1px solid #edf0f3', boxShadow: '0 2px 10px rgba(30, 41, 59, 0.03)' }}>
-                <h3 style={{ ...styles.infoCardTitle, marginBottom: 18 }}>{editingPrescriptionId ? 'Edit Prescription' : 'New Prescription'}</h3>
-                <div style={formGridStyle}>
-                  <label style={formLabelStyle}>Medicine Name<input value={prescriptionForm.medicine} onChange={(e) => setPrescriptionForm({ ...prescriptionForm, medicine: e.target.value })} placeholder="Enter medicine name" style={formInputStyle} /></label>
-                  <label style={formLabelStyle}>Dosage<input value={prescriptionForm.dosage} onChange={(e) => setPrescriptionForm({ ...prescriptionForm, dosage: e.target.value })} placeholder="e.g. 500 mg" style={formInputStyle} /></label>
-                  <label style={formLabelStyle}>Frequency<input value={prescriptionForm.frequency} onChange={(e) => setPrescriptionForm({ ...prescriptionForm, frequency: e.target.value })} placeholder="e.g. 3 times daily" style={formInputStyle} /></label>
-                  <label style={formLabelStyle}>Duration<input value={prescriptionForm.duration} onChange={(e) => setPrescriptionForm({ ...prescriptionForm, duration: e.target.value })} placeholder="e.g. 5 days" style={formInputStyle} /></label>
-                </div>
-                <label style={{ ...formLabelStyle, display: 'block', marginTop: 16 }}>Instructions<textarea value={prescriptionForm.instructions} onChange={(e) => setPrescriptionForm({ ...prescriptionForm, instructions: e.target.value })} placeholder="Optional instructions for the patient" rows={3} style={{ ...formInputStyle, resize: 'vertical' }} /></label>
-                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 18 }}>
-                  <button type="button" onClick={handleSavePrescription} style={primaryActionStyle}>{editingPrescriptionId ? 'Update Prescription' : 'Save Prescription'}</button>
-                  <button type="button" onClick={() => { setShowPrescriptionForm(false); setEditingPrescriptionId(null); }} style={secondaryActionStyle}>Cancel</button>
-                </div>
-              </div>
-            )}
-
-            <div style={clinicalFiltersStyle}>
-              <div style={clinicalSearchWrapStyle}>
-                <i className="fi fi-rr-search" style={clinicalSearchIconStyle}></i>
-                <input type="search" placeholder="Search prescriptions..." value={prescriptionSearch} onChange={(e) => setPrescriptionSearch(e.target.value)} style={clinicalSearchInputStyle} />
-              </div>
-              <div style={clinicalFilterControlsStyle}>
-                <label style={clinicalFilterLabelStyle}>From<input type="date" value={prescriptionStartDate} max={prescriptionEndDate || undefined} onChange={(e) => setPrescriptionStartDate(e.target.value)} style={clinicalFilterInputStyle} /></label>
-                <label style={clinicalFilterLabelStyle}>To<input type="date" value={prescriptionEndDate} min={prescriptionStartDate || undefined} onChange={(e) => setPrescriptionEndDate(e.target.value)} style={clinicalFilterInputStyle} /></label>
-                <label style={clinicalFilterLabelStyle}>Sort By<select value={prescriptionSortOrder} onChange={(e) => setPrescriptionSortOrder(e.target.value)} style={clinicalFilterInputStyle}><option value="recent">Most Recent</option><option value="oldest">Oldest First</option></select></label>
-              </div>
-            </div>
-
-            <ClinicalRecordsTable
-              columns={['Date', 'Medicine', 'Dosage', 'Frequency', 'Duration', 'Instructions']}
-              rows={paginatedPrescriptionRecords.map((record) => ({
-                id: record.prescription_id || record.id,
-                date: formatDateOnly(record.prescribed_at || record.createdAt),
-                medicine: record.medicine_name || record.medicine || 'N/A',
-                dosage: record.dosage || 'N/A',
-                frequency: record.frequency || 'N/A',
-                duration: record.duration || 'N/A',
-                instructions: record.instructions || 'N/A'
-              }))}
-              onEdit={(row) => startEditPrescription(prescriptionRecords.find((record) => (record.prescription_id || record.id) === row.id))}
-              emptyText="No prescriptions found."
-              currentPage={prescriptionCurrentPage}
-              totalPages={prescriptionTotalPages}
-              onPageChange={setPrescriptionCurrentPage}
-              totalRows={filteredPrescriptionRecords.length}
-            />
-          </section>
-        )}
-
-        {activeSection === 'followups' && (
-          <section>
-            <SectionBanner styles={styles} title="Follow-up Records" text="Record recommended visits and update the patient's follow-up status." />
-
-            <button type="button" onClick={() => { setEditingFollowUpId(null); setFollowUpForm({ date: '', reason: '', notes: '', status: 'Scheduled' }); setShowFollowUpForm((value) => !value); }} style={primaryActionStyle}>+ Add Follow-up</button>
-
-            {showFollowUpForm && (
-              <div style={{ ...styles.infoCard, marginTop: 16, marginBottom: 20, padding: 22, borderRadius: 14, border: '1px solid #f0c5d3', boxShadow: '0 2px 10px rgba(59, 21, 37, 0.04)' }}>
-                <h3 style={{ ...styles.infoCardTitle, marginBottom: 18 }}>{editingFollowUpId ? 'Edit Follow-up Record' : 'New Follow-up Record'}</h3>
-                <div style={formGridStyle}>
-                  <label style={formLabelStyle}>Follow-up Date<input type="date" value={followUpForm.date} onChange={(e) => setFollowUpForm({ ...followUpForm, date: e.target.value })} style={formInputStyle} /></label>
-                  <label style={formLabelStyle}>Reason<input value={followUpForm.reason} onChange={(e) => setFollowUpForm({ ...followUpForm, reason: e.target.value })} placeholder="e.g. Post-treatment checkup" style={formInputStyle} /></label>
-                  {editingFollowUpId && <label style={formLabelStyle}>Status<select value={followUpForm.status} onChange={(e) => setFollowUpForm({ ...followUpForm, status: e.target.value })} style={formInputStyle}><option value="Scheduled">Scheduled</option><option value="Completed">Completed</option><option value="Missed">Missed</option><option value="Rescheduled">Rescheduled</option></select></label>}
-                </div>
-                <label style={{ ...formLabelStyle, display: 'block', marginTop: 16 }}>Notes<textarea value={followUpForm.notes} onChange={(e) => setFollowUpForm({ ...followUpForm, notes: e.target.value })} placeholder="Add follow-up notes (optional)" rows={3} style={{ ...formInputStyle, resize: 'vertical' }} /></label>
-                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 18 }}>
-                  <button type="button" onClick={handleSaveFollowUp} style={primaryActionStyle}>{editingFollowUpId ? 'Update Follow-up' : 'Save Follow-up'}</button>
-                  <button type="button" onClick={() => { setShowFollowUpForm(false); setEditingFollowUpId(null); }} style={secondaryActionStyle}>Cancel</button>
-                </div>
-              </div>
-            )}
-
-            <div style={clinicalFiltersStyle}>
-              <div style={clinicalSearchWrapStyle}>
-                <i className="fi fi-rr-search" style={clinicalSearchIconStyle}></i>
-                <input type="search" placeholder="Search follow-ups..." value={followUpSearch} onChange={(e) => setFollowUpSearch(e.target.value)} style={clinicalSearchInputStyle} />
-              </div>
-              <div style={clinicalFilterControlsStyle}>
-                <label style={clinicalFilterLabelStyle}>From<input type="date" value={followUpStartDate} max={followUpEndDate || undefined} onChange={(e) => setFollowUpStartDate(e.target.value)} style={clinicalFilterInputStyle} /></label>
-                <label style={clinicalFilterLabelStyle}>To<input type="date" value={followUpEndDate} min={followUpStartDate || undefined} onChange={(e) => setFollowUpEndDate(e.target.value)} style={clinicalFilterInputStyle} /></label>
-                <label style={clinicalFilterLabelStyle}>Sort By<select value={followUpSortOrder} onChange={(e) => setFollowUpSortOrder(e.target.value)} style={clinicalFilterInputStyle}><option value="recent">Most Recent</option><option value="oldest">Oldest First</option></select></label>
-              </div>
-            </div>
-
-            <ClinicalRecordsTable columns={['Follow-up Date', 'Reason', 'Status', 'Notes']} rows={paginatedFollowUpRecords.map((record) => ({ id: record.follow_up_id || record.id, date: formatDateOnly(record.follow_up_date || record.date), reason: record.reason, status: record.status || 'Scheduled', notes: record.notes || 'N/A' }))} onEdit={(row) => startEditFollowUp(followUpRecords.find((record) => (record.follow_up_id || record.id) === row.id))} emptyText="No follow-up records found." currentPage={followUpCurrentPage} totalPages={followUpTotalPages} onPageChange={setFollowUpCurrentPage} totalRows={filteredFollowUpRecords.length} />
-          </section>
-        )}
 
         {activeSection === 'plan' && (
           <section>
             <SectionBanner styles={styles} title="Treatment Plan" text="Review the procedures recommended for the patient and their treatment progress." />
 
-            <TreatmentPlan patientId={patientId} isMobile={isMobile} />
+            <div style={{ ...styles.infoCard, marginBottom: 18, padding: 18, background: '#ffffff', border: '1px solid #e8edf2', borderRadius: 12 }}>
+              <label style={{ ...formLabelStyle, display: 'block' }}>
+                Selected Appointment
+                <select
+                  value={selectedAppointmentId}
+                  onChange={(event) => setSelectedAppointmentId(event.target.value)}
+                  disabled={appointmentsLoading || appointments.length === 0}
+                  style={{ ...formInputStyle, marginTop: 8 }}
+                >
+                  <option value="">{appointmentsLoading ? 'Loading appointments...' : 'Select an appointment'}</option>
+                  {appointments.map((appointment) => {
+                    const id = appointment.id ?? appointment.appointment_id;
+                    const date = appointment.start_time || appointment.appointment_date || appointment.date;
+                    const labelDate = date ? new Date(date).toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' }) : `Appointment #${id}`;
+                    return <option key={id} value={String(id)}>{`${labelDate} • ${appointment.service_name || appointment.treatment || 'Appointment'} • ${appointment.status || 'Scheduled'}`}</option>;
+                  })}
+                </select>
+              </label>
+              {!appointmentsLoading && appointments.length === 0 && <p style={{ ...styles.infoLabel, marginTop: 8 }}>No appointments are available for this patient.</p>}
+            </div>
+            <TreatmentPlan patientId={patientId} appointmentId={selectedAppointmentId} isMobile={isMobile} photoComparisons={photoComparisons} onDeletePhotoComparison={handleDeletePhotoComparison} />
+            <div id="tooth-photo-comparison" style={{ ...styles.infoCard, marginTop: 20, padding: isMobile ? 14 : 22, background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 14, boxShadow: '0 2px 8px rgba(15, 23, 42, 0.04)' }}>
+              <h3 style={{ ...styles.infoCardTitle, marginBottom: 6 }}>Tooth Photo Comparison</h3>
+              <p style={{ ...styles.infoLabel, marginTop: 0, marginBottom: 16 }}>Upload before-and-after photos for a completed treatment plan. Tooth number and procedure are taken from the selected plan.</p>
+
+              {photoError && <div style={{ ...styles.errorBox, marginBottom: 12 }}>{photoError}</div>}
+              {photoSuccess && <div style={{ padding: '10px 12px', marginBottom: 12, borderRadius: 8, background: '#ecfdf3', color: '#166534', fontSize: 13 }}>{photoSuccess}</div>}
+
+              <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'minmax(240px, 1.2fr) minmax(150px, 0.8fr) minmax(220px, 1.2fr)', gap: 12, marginBottom: 14, alignItems: 'end' }}>
+                <label style={{ ...formLabelStyle, display: 'block' }}>
+                  Completed Treatment Plan
+                  <select value={selectedPhotoPlanId} onChange={(event) => setSelectedPhotoPlanId(event.target.value)} disabled={photoLoading || completedPhotoPlans.length === 0} style={{ ...formInputStyle, marginTop: 8 }}>
+                    <option value="">{photoLoading ? 'Loading completed plans...' : 'Select completed treatment plan'}</option>
+                    {completedPhotoPlans.map((plan) => <option key={plan.id} value={String(plan.id)}>{`Tooth #${plan.tooth_number} • ${plan.planned_treatment}`}</option>)}
+                  </select>
+                </label>
+                <div>
+                  <span style={{ ...formLabelStyle, display: 'block', marginBottom: 8 }}>Tooth Number</span>
+                  <div style={{ ...formInputStyle, background: '#f8fafc', color: '#334155' }}>{selectedPhotoPlan ? (String(selectedPhotoPlan.planned_treatment || '').toLowerCase().includes('braces') ? 'All Teeth' : `#${selectedPhotoPlan.tooth_number}`) : 'Select a completed plan'}</div>
+                </div>
+                <div>
+                  <span style={{ ...formLabelStyle, display: 'block', marginBottom: 8 }}>Procedure</span>
+                  <div style={{ ...formInputStyle, background: '#f8fafc', color: '#334155' }}>{selectedPhotoPlan?.planned_treatment || 'Select a completed plan'}</div>
+                </div>
+              </div>
+
+              {completedPhotoPlans.length === 0 && !photoLoading && <p style={{ ...styles.infoLabel, margin: '0 0 14px' }}>Tooth Photo Comparison is available only when this appointment has a completed treatment plan.</p>}
+
+              <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
+                <div style={{ border: '1px solid #e2e8f0', borderRadius: 12, padding: 14, background: '#fbfdff' }}>
+                  <strong style={{ display: 'block', marginBottom: 10, color: '#334155' }}>Before Photo</strong>
+                  {beforePhotoFile && <img src={URL.createObjectURL(beforePhotoFile)} alt="Before treatment preview" style={{ width: '100%', height: 170, objectFit: 'contain', borderRadius: 8, marginBottom: 10, background: '#fff' }} />}
+                  <input ref={beforePhotoInputRef} type="file" accept="image/*" disabled={!selectedPhotoPlan || photoSaving} onChange={(event) => setBeforePhotoFile(event.target.files?.[0] || null)} style={{ display: 'none' }} />
+                  <button type="button" onClick={() => beforePhotoInputRef.current?.click()} disabled={!selectedPhotoPlan || photoSaving} style={{ ...styles.viewBtn, width: '100%', justifyContent: 'center', opacity: selectedPhotoPlan ? 1 : 0.5 }}>Upload Before Photo</button>
+                  {beforePhotoFile && <p style={{ ...styles.infoLabel, marginBottom: 0 }}>{beforePhotoFile.name}</p>}
+                </div>
+                <div style={{ border: '1px solid #e2e8f0', borderRadius: 12, padding: 14, background: '#fbfdff' }}>
+                  <strong style={{ display: 'block', marginBottom: 10, color: '#334155' }}>After Photo</strong>
+                  {afterPhotoFile && <img src={URL.createObjectURL(afterPhotoFile)} alt="After treatment preview" style={{ width: '100%', height: 170, objectFit: 'contain', borderRadius: 8, marginBottom: 10, background: '#fff' }} />}
+                  <input ref={afterPhotoInputRef} type="file" accept="image/*" disabled={!selectedPhotoPlan || photoSaving} onChange={(event) => setAfterPhotoFile(event.target.files?.[0] || null)} style={{ display: 'none' }} />
+                  <button type="button" onClick={() => afterPhotoInputRef.current?.click()} disabled={!selectedPhotoPlan || photoSaving} style={{ ...styles.viewBtn, width: '100%', justifyContent: 'center', opacity: selectedPhotoPlan ? 1 : 0.5 }}>Upload After Photo</button>
+                  {afterPhotoFile && <p style={{ ...styles.infoLabel, marginBottom: 0 }}>{afterPhotoFile.name}</p>}
+                </div>
+              </div>
+
+              <label style={{ ...formLabelStyle, display: 'block', marginTop: 14 }}>
+                Notes (Optional)
+                <textarea value={photoNotes} onChange={(event) => setPhotoNotes(event.target.value)} disabled={!selectedPhotoPlan || photoSaving} rows={3} placeholder="Add notes about this comparison" style={{ ...formInputStyle, marginTop: 8, resize: 'vertical' }} />
+              </label>
+              <button type="button" onClick={handleSavePhotoComparison} disabled={!selectedPhotoPlan || !beforePhotoFile || !afterPhotoFile || photoSaving} style={{ ...styles.bracesBtn, marginTop: 14, opacity: !selectedPhotoPlan || !beforePhotoFile || !afterPhotoFile || photoSaving ? 0.55 : 1 }}>
+                {photoSaving ? 'Saving...' : 'Save Comparison'}
+              </button>
+
+            </div>
             <TreatmentCourseManager patientId={patientId} />
           </section>
         )}
@@ -918,6 +844,7 @@ const clinicalTableWrapStyle = { width: '100%', minWidth: 0, overflow: 'hidden',
 const clinicalTableStyle = { width: '100%', minWidth: 700, borderCollapse: 'collapse', color: '#253044', fontSize: 12, tableLayout: 'auto' };
 const clinicalThStyle = { padding: '13px 14px', background: '#f7f9fb', color: '#526174', textAlign: 'left', whiteSpace: 'nowrap', fontSize: 12, fontWeight: 600, borderBottom: '1px solid #e2e7ec' };
 const clinicalTdStyle = { padding: '15px 14px', borderBottom: '1px solid #edf0f2', verticalAlign: 'middle', lineHeight: 1.5, overflowWrap: 'anywhere', color: '#253044', fontSize: 12 };
+const deleteButtonStyle = { padding: '8px 14px', marginLeft: 6, border: '1px solid #f2c4c4', borderRadius: 9, background: '#fff5f5', color: '#b42318', fontSize: 12, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' };
 const editButtonStyle = { padding: '8px 16px', border: '1px solid #ead98d', borderRadius: 9, background: '#fff9df', color: '#8a6a08', fontSize: 12, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' };
 
 
@@ -953,7 +880,7 @@ function PhotoComparison({ before, after }) {
   </>;
 }
 
-function ClinicalRecordsTable({ columns, rows, onEdit, emptyText, currentPage, totalPages, onPageChange, totalRows }) {
+function ClinicalRecordsTable({ columns, rows, onEdit, onDelete, emptyText, currentPage, totalPages, onPageChange, totalRows }) {
   const startRow = totalRows === 0 ? 0 : (currentPage - 1) * rowsPerPage + 1;
   const endRow = Math.min(currentPage * rowsPerPage, totalRows);
   const getColumnKey = (column) => {
@@ -1004,6 +931,7 @@ function ClinicalRecordsTable({ columns, rows, onEdit, emptyText, currentPage, t
                 })}
                 <td style={{ ...clinicalTdStyle, whiteSpace: 'nowrap' }}>
                   <button type="button" onClick={() => onEdit(row)} style={editButtonStyle}>Edit</button>
+                  {onDelete && <button type="button" onClick={() => onDelete(row)} style={deleteButtonStyle}>Delete</button>}
                 </td>
               </tr>
             ))}
@@ -1128,20 +1056,8 @@ function normalizeHistory(items, plans = []) {
       ? d.toISOString().slice(0, 10)
       : 'N/A';
 
-    const serviceName = String(item.service_name || '').toLowerCase().trim();
-    let matchingPlans = plans.filter((plan) => {
-      const plannedTreatment = String(plan.planned_treatment || '').toLowerCase().trim();
-      if (!plannedTreatment || !serviceName) return false;
-      return (
-        plannedTreatment === serviceName ||
-        plannedTreatment.includes(serviceName) ||
-        serviceName.includes(plannedTreatment)
-      );
-    });
-
-    if (matchingPlans.length === 0 && plans.length === 1) {
-      matchingPlans = plans;
-    }
+    const appointmentKey = Number(item.appointment_id ?? item.id);
+    const matchingPlans = plans.filter((plan) => Number(plan.appointment_id) === appointmentKey);
 
     const attachments = matchingPlans.flatMap((plan) => plan.attachments || []);
     const noteMeta = parseRescheduleNote(item.dentist_note || '');

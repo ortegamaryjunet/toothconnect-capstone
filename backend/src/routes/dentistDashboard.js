@@ -423,20 +423,7 @@ router.get('/', requireRole('dentist'), async (req, res) => {
       [dentistId]
     );
 
-    const [followUpPatients] = await pool.query(
-      `SELECT
-         tp.patient_id,
-         u.name AS patientName,
-         COUNT(*) AS pendingTreatments
-       FROM treatment_plans tp
-       JOIN users u ON u.id = tp.patient_id
-       WHERE tp.dentist_id = ?
-         AND tp.status IN ('planned', 'in_progress')
-       GROUP BY tp.patient_id, u.name
-       ORDER BY MAX(tp.updated_at) DESC
-       LIMIT 5`,
-      [dentistId]
-    );
+
 
     const [recentTreatments] = await pool.query(
       `SELECT
@@ -468,7 +455,6 @@ router.get('/', requireRole('dentist'), async (req, res) => {
       newPatients: Number(newPatients || 0),
       returningPatients: Number(returningPatients || 0),
       todaySummary,
-      followUpPatients,
       recentTreatments,
       childCount: Number(ageRows[0]?.childCount || 0),
       teenCount: Number(ageRows[0]?.teenCount || 0),

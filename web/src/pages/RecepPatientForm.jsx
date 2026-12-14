@@ -221,40 +221,29 @@ export default function RecepPatientForm() {
       contact: ['Contact Number', 'phone'],
       emailAddress: ['Email Address', 'email'],
       homeAddress: ['Home Address', 'text'],
-      effectiveDate: ['Effective Date', 'text'],
+      effectiveDate: ['Effective Date', 'date'],
     };
 
-    const config = validationMap[field];
+    const requiredLabels = {
+      gender: 'Gender',
+      nationality: 'Nationality',
+      religion: 'Religion',
+    };
 
-    if (config) {
-      const [label, type] = config;
-      const error = validateRequiredField(field, value, label, type);
+    let error = '';
 
-      setFieldErrors((current) => {
-        const next = { ...current };
-
-        if (error) {
-          next[field] = error;
-        } else {
-          delete next[field];
-        }
-
-        return next;
-      });
-
-      return;
+    if (validationMap[field]) {
+      const [label, type] = validationMap[field];
+      error = validateRequiredField(field, value, label, type);
+    } else if (requiredLabels[field] && !String(value ?? '').trim()) {
+      error = `${requiredLabels[field]} is required.`;
     }
 
-    if (field === 'gender') {
+    if (validationMap[field] || requiredLabels[field]) {
       setFieldErrors((current) => {
         const next = { ...current };
-
-        if (value) {
-          delete next.gender;
-        } else {
-          next.gender = 'Gender is required.';
-        }
-
+        if (error) next[field] = error;
+        else delete next[field];
         return next;
       });
     }
@@ -339,8 +328,16 @@ export default function RecepPatientForm() {
       return `${label} contains invalid characters.`;
     }
 
+    if (type === 'date' && Number.isNaN(new Date(trimmedValue).getTime())) {
+      return `Please enter a valid ${label.toLowerCase()}.`;
+    }
+
     if (type === 'phone' && !/^[0-9+\-\s()]+$/.test(trimmedValue)) {
       return `${label} contains invalid characters.`;
+    }
+
+    if (type === 'phone' && trimmedValue.replace(/\D/g, '').length < 10) {
+      return 'Please enter a valid contact number.';
     }
 
     if (type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedValue)) {
@@ -355,68 +352,24 @@ export default function RecepPatientForm() {
 
     const errors = {};
 
-    const firstNameError = validateRequiredField(
-      'firstName',
-      formData.firstName,
-      'First Name',
-      'name'
-    );
-    if (firstNameError) errors.firstName = firstNameError;
+    const requiredChecks = [
+      ['firstName', 'First Name', formData.firstName, 'name'],
+      ['lastName', 'Last Name', formData.lastName, 'name'],
+      ['contact', 'Contact Number', formData.contact, 'phone'],
+      ['emailAddress', 'Email Address', formData.emailAddress, 'email'],
+      ['effectiveDate', 'Effective Date', formData.effectiveDate, 'date'],
+      ['homeAddress', 'Home Address', formData.homeAddress, 'text'],
+    ];
 
-    const lastNameError = validateRequiredField(
-      'lastName',
-      formData.lastName,
-      'Last Name',
-      'name'
-    );
-    if (lastNameError) errors.lastName = lastNameError;
+    requiredChecks.forEach(([field, label, value, type]) => {
+      const error = validateRequiredField(field, value, label, type);
+      if (error) errors[field] = error;
+    });
 
-    if (!formData.gender) {
-      errors.gender = 'Gender is required.';
-    }
-
-    if (!formData.birthday) {
-      errors.birthday = 'Birthday is required.';
-    }
-
-    const contactError = validateRequiredField(
-      'contact',
-      formData.contact,
-      'Contact Number',
-      'phone'
-    );
-    if (contactError) errors.contact = contactError;
-
-    const emailError = validateRequiredField(
-      'emailAddress',
-      formData.emailAddress,
-      'Email Address',
-      'email'
-    );
-    if (emailError) errors.emailAddress = emailError;
-
-    if (!formData.nationality) {
-      errors.nationality = 'Nationality is required.';
-    }
-
-    if (!formData.religion) {
-      errors.religion = 'Religion is required.';
-    }
-
-    const effectiveDateError = validateRequiredField(
-      'effectiveDate',
-      formData.effectiveDate,
-      'Effective Date'
-    );
-    if (effectiveDateError) errors.effectiveDate = effectiveDateError;
-
-    const addressError = validateRequiredField(
-      'homeAddress',
-      formData.homeAddress,
-      'Home Address',
-      'text'
-    );
-    if (addressError) errors.homeAddress = addressError;
+    if (!formData.gender) errors.gender = 'Gender is required.';
+    if (!formData.birthday) errors.birthday = 'Birthday is required.';
+    if (!formData.nationality) errors.nationality = 'Nationality is required.';
+    if (!formData.religion) errors.religion = 'Religion is required.';
 
     setFieldErrors(errors);
 
@@ -491,7 +444,29 @@ export default function RecepPatientForm() {
           </div>
         )}
 
-        <form onSubmit={handleSubmitCheck}>
+        {Object.keys(fieldErrors).length > 0 && (
+          <div
+            role="alert"
+            aria-live="polite"
+            style={{
+              marginBottom: 16,
+              padding: '12px 16px',
+              border: '1px solid #f2b8b5',
+              borderRadius: 8,
+              background: '#fff7f6',
+              color: '#b42318',
+            }}
+          >
+            <strong>Please complete or correct the following required fields:</strong>
+            <ul style={{ margin: '8px 0 0', paddingLeft: 20 }}>
+              {Object.entries(fieldErrors).map(([field, message]) => (
+                <li key={field}>{message}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <form onSubmit={handleSubmitCheck} noValidate>
           <FormSection
             styles={styles}
             title="Section 1 - Personal Information"

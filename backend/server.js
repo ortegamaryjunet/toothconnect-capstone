@@ -191,12 +191,6 @@ app.use('/api/ai', aiRoutes);
 const dentalChartRoutes = require('./src/routes/dentalChartRoutes');
 app.use('/api/dental-chart', dentalChartRoutes);
 
-const prescriptionRoutes = require('./src/routes/prescriptionRoutes');
-app.use('/api/prescriptions', prescriptionRoutes);
-
-const followUpRoutes = require('./src/routes/followUpRoutes');
-app.use('/api/follow-ups', followUpRoutes);
-
 const uploadServiceImage = multer({
   storage: multer.diskStorage({
     destination: (req, file, cb) => {

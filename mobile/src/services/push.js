@@ -16,21 +16,12 @@ export async function setAppBadgeCount(count) {
 }
 
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: true,
-  }),
+  handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: true }),
 });
 
 async function reportPushRegistrationStatus(status) {
   try {
-    await api.post('/push/registration-status', {
-      os: Platform.OS,
-      device_name: Device.deviceName || Device.modelName || null,
-      ...status,
-    });
+    await api.post('/push/registration-status', { os: Platform.OS, device_name: Device.deviceName || Device.modelName || null, ...status });
   } catch (err) {
     console.log('[push] Failed to report registration status:', err.message);
   }
@@ -46,23 +37,10 @@ export async function registerForPushNotificationsAsync() {
 
   if (Platform.OS === 'android') {
     try {
-      await Notifications.setNotificationChannelAsync(ANDROID_PUSH_CHANNEL_ID, {
-        name: 'Appointment Alerts',
-        importance: Notifications.AndroidImportance.MAX,
-        lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
-        showBadge: true,
-        sound: 'default',
-        vibrationPattern: [0, 250, 250, 250],
-        lightColor: '#1a365d',
-      });
+      await Notifications.setNotificationChannelAsync(ANDROID_PUSH_CHANNEL_ID, { name: 'Appointment Alerts', importance: Notifications.AndroidImportance.MAX, lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC, showBadge: true, sound: 'default', vibrationPattern: [0, 250, 250, 250], lightColor: '#1a365d' });
     } catch (err) {
       console.log('[push] Failed to set Android channel:', err.message);
-      await reportPushRegistrationStatus({
-        success: false,
-        reason: 'channel_setup_failed',
-        stage: 'android_channel',
-        error: err.message,
-      });
+      await reportPushRegistrationStatus({ success: false, reason: 'channel_setup_failed', stage: 'android_channel', error: err.message });
     }
   }
 
@@ -76,65 +54,32 @@ export async function registerForPushNotificationsAsync() {
 
   if (finalStatus !== 'granted') {
     console.log('[push] Permission not granted');
-    const result = {
-      success: false,
-      reason: 'permission_denied',
-      stage: 'permission',
-      existing_status: existingStatus,
-      final_status: finalStatus,
-    };
+    const result = { success: false, reason: 'permission_denied', stage: 'permission', existing_status: existingStatus, final_status: finalStatus };
     await reportPushRegistrationStatus(result);
     return result;
   }
 
-  const projectId =
-    Constants.expoConfig?.extra?.eas?.projectId ??
-    Constants.easConfig?.projectId;
+  const projectId = Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
 
   try {
-    const tokenResponse = await Notifications.getExpoPushTokenAsync(
-      projectId && projectId !== 'PLACEHOLDER-WILL-FILL-AT-EAS-SETUP'
-        ? { projectId }
-        : undefined
-    );
-
+    const tokenResponse = await Notifications.getExpoPushTokenAsync(projectId && projectId !== 'PLACEHOLDER-WILL-FILL-AT-EAS-SETUP' ? { projectId } : undefined);
     const token = tokenResponse.data;
     console.log('[push] Got Expo push token:', token);
 
     try {
       await api.post('/push/token', { push_token: token });
       console.log('[push] Token saved to backend');
-      await reportPushRegistrationStatus({
-        success: true,
-        stage: 'backend_save',
-        final_status: finalStatus,
-        project_id: projectId || null,
-      });
+      await reportPushRegistrationStatus({ success: true, stage: 'backend_save', final_status: finalStatus, project_id: projectId || null });
       return { success: true, token };
     } catch (err) {
       console.log('[push] Failed to save token to backend:', err.message);
-      const result = {
-        success: false,
-        reason: 'backend_save_failed',
-        stage: 'backend_save',
-        error: err.response?.data?.message || err.message,
-        final_status: finalStatus,
-        project_id: projectId || null,
-        token,
-      };
+      const result = { success: false, reason: 'backend_save_failed', stage: 'backend_save', error: err.response?.data?.message || err.message, final_status: finalStatus, project_id: projectId || null, token };
       await reportPushRegistrationStatus(result);
       return result;
     }
   } catch (err) {
     console.log('[push] Failed to get push token:', err.message);
-    const result = {
-      success: false,
-      reason: 'token_fetch_failed',
-      stage: 'token_fetch',
-      error: err.message,
-      final_status: finalStatus,
-      project_id: projectId || null,
-    };
+    const result = { success: false, reason: 'token_fetch_failed', stage: 'token_fetch', error: err.message, final_status: finalStatus, project_id: projectId || null };
     await reportPushRegistrationStatus(result);
     return result;
   }
@@ -150,25 +95,17 @@ export async function clearPushToken() {
 }
 
 export function addNotificationListeners({ onReceived, onTapped }) {
-  Notifications.getLastNotificationResponseAsync()
-    .then((response) => {
-      if (response && onTapped) onTapped(response);
-    })
-    .catch(() => {});
+  Notifications.getLastNotificationResponseAsync().then((response) => { if (response && onTapped) onTapped(response); }).catch(() => {});
 
-  const receivedSubscription = Notifications.addNotificationReceivedListener(
-    (notification) => {
-      console.log('[push] Notification received:', notification.request.content);
-      if (onReceived) onReceived(notification);
-    }
-  );
+  const receivedSubscription = Notifications.addNotificationReceivedListener((notification) => {
+    console.log('[push] Notification received:', notification.request.content);
+    if (onReceived) onReceived(notification);
+  });
 
-  const responseSubscription = Notifications.addNotificationResponseReceivedListener(
-    (response) => {
-      console.log('[push] Notification tapped:', response.notification.request.content);
-      if (onTapped) onTapped(response);
-    }
-  );
+  const responseSubscription = Notifications.addNotificationResponseReceivedListener((response) => {
+    console.log('[push] Notification tapped:', response.notification.request.content);
+    if (onTapped) onTapped(response);
+  });
 
   return () => {
     receivedSubscription.remove();
